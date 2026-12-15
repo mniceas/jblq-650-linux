@@ -1,2 +1,95 @@
-# jblq-650-linux
-Widget (plasmoid) para o KDE Plasma 6 que mostra o estado do headset JBL Quantum 650 Wireless no Linux: bateria, mic mutado ou ativo e se o fone está conectado. Fica na bandeja do sistema, com um popup de detalhes.
+# JBL Quantum 650 no KDE Plasma 6
+
+Widget para o painel do KDE Plasma 6 que mostra o estado do headset **JBL Quantum 650 Wireless**
+(dongle 2.4 GHz ou cabo USB-C), sem precisar do QuantumENGINE:
+
+- **Microfone** mutado ou ativo, seguindo o botão de mute do fone. O mute também é aplicado ao
+  microfone do fone no PipeWire, para o sistema e os programas verem.
+- **Bateria**, com indicação de carregando e aviso quando a leitura é aproximada.
+- **Fone ligado ou desligado.**
+- **Avisos** de bateria baixa (20% e 10%) e de carga completa no cabo.
+
+O ícone é um headset com um selo de microfone (vermelho quando mutado) e, quando está no cabo,
+um selo de plugue (verde enquanto carrega). Clicar nele abre um popup com conexão, microfone e
+bateria.
+
+## Requisitos
+
+- **KDE Plasma 6** (não funciona no Plasma 5)
+- **systemd** com sessão de usuário (Fedora, Arch, openSUSE, Ubuntu, Debian…)
+- **Python 3.8+** (só a biblioteca padrão)
+- Opcionais: `pactl` (PipeWire ou PulseAudio) para o mute no sistema e `notify-send`
+  (pacote `libnotify`) para os avisos
+
+Funciona em Wayland e X11.
+
+## Instalar
+
+```sh
+git clone https://github.com/mniceas/jblq-650-linux.git
+cd jblq-650-linux
+./install.sh
+```
+
+O instalador verifica o sistema e instala a regra udev em `/etc/udev/rules.d/` (pede a senha do
+sudo uma vez, para o seu usuário poder ler o fone sem root). Depois instala o daemon como serviço
+de usuário e o widget, e pergunta se pode adicionar o widget aos painéis que têm bandeja. Use
+`--painel` ou `--sem-painel` para não perguntar.
+
+O widget entra no fim do painel. Para mudar de lugar, entre no modo de edição do painel.
+
+Para **atualizar**, rode `./install.sh` de novo e depois recarregue o Plasma:
+`systemctl --user restart plasma-plasmashell`.
+
+## Desinstalar
+
+```sh
+./uninstall.sh                 # mantém o histórico da bateria
+./uninstall.sh --apagar-dados  # apaga também o histórico
+```
+
+## Configuração
+
+Variáveis de ambiente do serviço. Para mudar, rode `systemctl --user edit jbl-quantum650d` e
+adicione `Environment=...` na seção `[Service]`:
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `JBL_LOW_LEVELS` | `20,10` | Níveis do aviso de bateria baixa; o menor é crítico (fica na tela) |
+| `JBL_SYNC_PIPEWIRE` | `1` | `0` desliga a cópia do mute do fone para o PipeWire |
+
+## Bom saber
+
+- **A bateria é estimada pelo próprio fone a partir da tensão.** No cabo ela aparece acima do
+  real e sobe rápido, por isso o widget mostra `~N% · carregando`. Ao tirar o cabo, a leitura
+  leva uns 3 minutos para voltar ao valor real, e o widget mostra `~N% · estabilizando`. Fora
+  disso, o número é o mesmo do QuantumENGINE.
+- **O mute só vai do fone para o sistema.** Mutar pelo sistema não muta o fone.
+- **Com o cabo USB-C plugado, o dongle (que continua no PC) enche o log do kernel** com
+  `input irq status -75`. É um problema do dongle e do kernel, não deste projeto. Se for carregar
+  por muito tempo, tire o dongle do USB.
+- **Só o Quantum 650 foi testado** (dongle `0ecb:2125`, cabo `0ecb:2126`). Outros modelos da linha
+  Quantum talvez usem o mesmo protocolo, mas têm outros IDs USB e não são reconhecidos.
+
+## Problemas
+
+- **Widget mostra "sem permissão":** a regra udev não foi instalada. Rode `./install.sh` de novo
+  ou siga o comando que ele mostra. Depois, tire e recoloque o dongle.
+- **Widget mostra "Daemon parado":** veja `journalctl --user -u jbl-quantum650d`.
+- **Estado bruto:** `cat $XDG_RUNTIME_DIR/jbl-quantum650/state.json`.
+- **Histórico da bateria:** `~/.local/state/jbl-quantum650/battery.log`.
+
+## Como funciona
+
+O daemon (`daemon/jblq650d.py`) abre o `hidraw` do dongle ou do fone no cabo e conversa com o
+fone pelo protocolo HID da JBL: consulta pelo feature report `0x88`, respostas e eventos pelo
+input report `0x86`. As consultas são as mesmas que o QuantumENGINE faz, obtidas capturando o
+tráfego USB dele numa máquina virtual Windows. Só lê informações, não muda nenhuma configuração do fone. O estado vai para
+`$XDG_RUNTIME_DIR/jbl-quantum650/state.json`, que o widget lê a cada segundo.
+
+Detalhes do protocolo estão no começo do `daemon/jblq650d.py`. O `tools/probe.py` serve para
+explorar o fone: `listen` mostra os reports e `query` faz consultas.
+
+## Licença
+
+MIT (ver `LICENSE`).

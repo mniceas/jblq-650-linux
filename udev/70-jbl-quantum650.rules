@@ -1,0 +1,4 @@
+# JBL Quantum 650 Wireless: dá ao usuário da sessão ativa acesso ao hidraw.
+#   0ecb:2125 = dongle 2.4 GHz; 0ecb:2126 = o próprio fone ligado pelo cabo USB-C.
+# Precisa vir antes de 73-seat-late.rules para o TAG uaccess funcionar (por isso 70-, não 99-).
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0ecb", ATTRS{idProduct}=="2125|2126", TAG+="uaccess"

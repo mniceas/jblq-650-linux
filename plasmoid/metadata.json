@@ -1,0 +1,16 @@
+{
+    "KPlugin": {
+        "Id": "local.jblquantum650",
+        "Name": "JBL Quantum 650",
+        "Description": "Estado do headset JBL Quantum 650: microfone, conexão e bateria",
+        "Icon": "audio-headset",
+        "Category": "System Information",
+        "License": "MIT",
+        "Version": "0.1",
+        "Authors": [{ "Name": "Matheus Nicéas" }]
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}

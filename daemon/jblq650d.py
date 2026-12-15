@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""Daemon do JBL Quantum 650 (dongle 0ecb:2125 ou fone no cabo USB-C, 0ecb:2126).
+
+Lê o hidraw do dongle (ou do fone, quando está no cabo), decodifica os reports 0x86 e grava o estado em
+$XDG_RUNTIME_DIR/jbl-quantum650/state.json (lido pelo plasmoid).
+Reports desconhecidos vão para ~/.local/state/jbl-quantum650/unknown.log.
+
+Formato 0x86: `86 00 dd TT 00 01 00 LL 00 00 00 KK KK NN NN <valor>`, TT=03 evento espontâneo,
+TT=01 resposta a uma consulta; chave KK KK, tamanho NN NN (little-endian).
+Consulta (a mesma do QuantumENGINE, capturada numa VM): SET_REPORT feature 0x88
+`88 00 dd 01 00 01 00 02 00 KK KK`. Chaves usadas:
+  35 00  fone ligado: ff / desligado: 7f   (consultado a cada POLL_STATUS s)
+  0d 00  bateria: & 0x7F = %, bit 7 = carregando (consultado a cada POLL_BATTERY s)
+  03 0c  mic: ff mutado / 7f ativo
+O último valor da bateria fica em battery.json (lido ao iniciar) e cada leitura vai para battery.log.
+
+Mute → PipeWire: quando o mic do fone muda (botão), aplica o mesmo mute na fonte de captura do
+fone no PipeWire (pactl), para o sistema e os programas verem o mute. Só nesse sentido: mutar pelo
+sistema não muta o fone. Desligar com JBL_SYNC_PIPEWIRE=0 no ambiente do serviço.
+"""
+import fcntl
+import json
+import os
+import select
+import subprocess
+import sys
+import time
+
+VID = 0x0ECB
+# Ordem = preferência. Com o cabo plugado o dongle re-enumera sem a interface 0x86,
+# então na prática só um dos dois tem o 0x86 de cada vez.
+LINKS = {0x2126: "cabo", 0x2125: "dongle"}
+
+RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "jbl-quantum650")
+STATE_FILE = os.path.join(RUNTIME, "state.json")
+LOG_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "jbl-quantum650")
+UNKNOWN_LOG = os.path.join(LOG_DIR, "unknown.log")
+BATTERY_FILE = os.path.join(LOG_DIR, "battery.json")
+BATTERY_LOG = os.path.join(LOG_DIR, "battery.log")
+
+HEARTBEAT = 5.0       # s: regrava o state.json para o plasmoid saber que o daemon está vivo
+POLL_STATUS = 15.0    # s: consulta se o fone está ligado
+POLL_BATTERY = 300.0  # s: consulta a bateria (o fone também avisa sozinho quando o nível muda)
+
+# Avisos de bateria baixa (%, do maior para o menor); o último é crítico. Ex.: JBL_LOW_LEVELS=25,10,5
+LOW_LEVELS = sorted((int(x) for x in os.environ.get("JBL_LOW_LEVELS", "20,10").split(",") if x.strip()),
+                    reverse=True)
+LOW_REARM = 5  # o nível volta a valer ao carregar ou ao subir 5% acima dele (a leitura oscila ±1%)
+SYNC_PIPEWIRE = os.environ.get("JBL_SYNC_PIPEWIRE", "1") != "0"
+SOURCE_MATCH = "JBL_Quantum_650"  # o nome da fonte muda (ex.: …-00.mono-fallback, …-00.2.mono-fallback)
+
+
+def pipewire_sources():
+    """Nomes das fontes de captura (não monitor) do fone no PipeWire."""
+    out = subprocess.run(["pactl", "list", "sources", "short"], capture_output=True,
+                         text=True, timeout=3, check=True).stdout
+    names = [l.split("\t")[1] for l in out.splitlines() if "\t" in l]
+    return [n for n in names if n.startswith("alsa_input.") and SOURCE_MATCH in n]
+
+
+def notify(title, body, icon, urgency="normal"):
+    """Notificação do desktop (popup + histórico do KDE). Não bloqueia o daemon.
+    urgency=critical fica na tela até ser fechada."""
+    try:
+        subprocess.Popen(["notify-send", "-a", "JBL Quantum 650", "-u", urgency, "-i", icon, title, body],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"notificação: {title}: {body}", flush=True)
+    except OSError as e:
+        print(f"notificação falhou: {e}", flush=True)
+
+
+def sync_pipewire_mute(muted):
+    if not SYNC_PIPEWIRE:
+        return
+    try:
+        sources = pipewire_sources()
+        for name in sources:
+            subprocess.run(["pactl", "set-source-mute", name, "1" if muted else "0"],
+                           timeout=3, check=True)
+        if sources:
+            print(f"pipewire: {'mutado' if muted else 'ativo'} ({len(sources)} fonte(s))", flush=True)
+        else:
+            print("pipewire: fonte do fone não encontrada", flush=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"pipewire: erro ao sincronizar o mute: {e}", flush=True)
+
+
+K_STATUS, K_BATTERY, K_MIC, K_VOLUME = b"\x35\x00", b"\x0d\x00", b"\x03\x0c", b"\x14\x00"
+K_IGNORE = {b"\x3f\x00", b"\x00\x0c", b"\x23\x00"}  # 3f = status do dongle; 00 0c e 23 00 chegam ao ligar o fone (significado desconhecido)
+
+
+def HIDIOCSFEATURE(length):
+    return (3 << 30) | (length << 16) | (ord("H") << 8) | 0x06
+
+
+def send_query(fd, key):
+    buf = bytearray(64)
+    buf[:9] = bytes.fromhex("88 00 dd 01 00 01 00 02 00")
+    buf[9:11] = key
+    fcntl.ioctl(fd, HIDIOCSFEATURE(64), buf)
+
+
+def find_hidraw(pids=tuple(LINKS)):
+    """Devolve (/dev/hidrawN, pid) da interface com o report 0x86, ou (None, None)."""
+    base = "/sys/class/hidraw"
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return None, None
+    found = {}
+    for name in names:
+        dev = os.path.join(base, name, "device")
+        try:
+            with open(os.path.join(dev, "uevent")) as f:
+                uevent = f.read().upper()
+            with open(os.path.join(dev, "report_descriptor"), "rb") as f:
+                desc = f.read()
+        except OSError:
+            continue
+        if b"\x85\x86" not in desc:  # Report ID 0x86
+            continue
+        for pid in pids:
+            if f"HID_ID=0003:{VID:08X}:{pid:08X}" in uevent:
+                found.setdefault(pid, f"/dev/{name}")
+    for pid in pids:
+        if pid in found:
+            return found[pid], pid
+    return None, None
+
+
+class State:
+    def __init__(self):
+        # A bateria é do fone, não da conexão: sobrevive ao reset e a reinícios do daemon.
+        self.battery = None           # %
+        self.charging = None
+        self.battery_updated = None   # epoch da última leitura (pode ser de antes do daemon iniciar)
+        # A bateria é estimada pela tensão: carregando ela aparece acima do real, e depois de tirar
+        # o cabo leva ~3 min para voltar. O plasmoid mostra "~" até SETTLE s depois disto.
+        self.charge_ended = None
+        self.full_notified = False    # já avisou "carregada" nesta sessão no cabo
+        self.low_notified = []        # níveis de bateria baixa já avisados nesta descarga
+        self.load_battery()
+        self.reset(dongle=False)
+
+    def load_battery(self):
+        try:
+            with open(BATTERY_FILE) as f:
+                b = json.load(f)
+            self.battery = int(b["battery"])
+            self.charging = bool(b["charging"])
+            self.battery_updated = float(b["updated"])
+            self.charge_ended = b.get("charge_ended")
+            self.low_notified = [int(x) for x in b.get("low_notified", [])]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def set_battery(self, raw):
+        pct, charging = raw & 0x7F, bool(raw & 0x80)
+        changed = (pct, charging) != (self.battery, self.charging)
+        was_charging = self.charging
+        if self.charging and not charging:
+            self.charge_ended = time.time()
+        self.battery, self.charging = pct, charging
+        # Carga completa: 100% no cabo, ou o fone parou de carregar sem o cabo sair.
+        if self.link == "cabo" and not self.full_notified and (
+                pct >= 100 or (was_charging and not charging)):
+            self.full_notified = True
+            notify("Fone carregado", f"Bateria em {pct}%. Pode tirar o cabo.", "battery-100-charging")
+        self.check_low_battery()
+        self.battery_updated = time.time()
+        os.makedirs(LOG_DIR, exist_ok=True)
+        tmp = BATTERY_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"battery": self.battery, "charging": self.charging,
+                       "updated": self.battery_updated, "charge_ended": self.charge_ended,
+                       "low_notified": self.low_notified}, f)
+        os.replace(tmp, BATTERY_FILE)
+        if not changed:  # consultas periódicas repetem o valor: só registra mudanças
+            return
+        line = f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {self.battery}%{' carregando' if self.charging else ''}  (0x{raw:02x})"
+        with open(BATTERY_LOG, "a") as f:
+            f.write(line + "\n")
+        print("bateria:", line, flush=True)
+
+    def check_low_battery(self):
+        pct = self.battery
+        # rearma: carregando, ou subiu bem acima do nível
+        self.low_notified = [lv for lv in self.low_notified
+                             if not self.charging and pct < lv + LOW_REARM]
+        if self.charging:
+            return
+        # avisa só o nível mais baixo alcançado (se ligar já em 8%, um aviso só: o crítico)
+        reached = [lv for lv in LOW_LEVELS if pct <= lv]
+        if not reached:
+            return
+        lv = min(reached)
+        if lv in self.low_notified:
+            return
+        self.low_notified = sorted(set(self.low_notified) | set(reached), reverse=True)
+        critical = lv == LOW_LEVELS[-1]
+        notify("Bateria do fone " + ("muito baixa" if critical else "baixa"),
+               f"JBL Quantum 650 com {pct}%. Coloque para carregar" + (" agora." if critical else "."),
+               "battery-010" if critical else "battery-020",
+               "critical" if critical else "normal")
+
+    def reset(self, dongle, link=None):
+        if link != "cabo":
+            self.full_notified = False  # saiu do cabo: a próxima carga avisa de novo
+        self.dongle = dongle       # True = achou um hidraw com o 0x86 (dongle ou cabo)
+        self.link = link           # "dongle" | "cabo" | None
+        self.just_connected = False  # o fone acabou de ligar: pedir bateria e mic
+        self.connected = None      # None = desconhecido
+        self.mic_muted = None
+        self.volume_raw = None
+        self.last_event = None
+        self.error = None
+
+    def to_dict(self):
+        return {
+            "updated": time.time(),
+            "pid": os.getpid(),
+            "dongle": self.dongle,
+            "link": self.link,
+            "connected": self.connected,
+            "mic_muted": self.mic_muted,
+            "battery": self.battery,
+            "charging": self.charging,
+            "battery_updated": self.battery_updated,
+            "charge_ended": self.charge_ended,
+            "volume_raw": self.volume_raw,
+            "last_event": self.last_event,
+            "error": self.error,
+        }
+
+
+def write_state(st):
+    os.makedirs(RUNTIME, exist_ok=True)
+    tmp = STATE_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(st.to_dict(), f)
+    os.replace(tmp, STATE_FILE)
+
+
+_last_unknown = None
+
+
+def log_unknown(data):
+    global _last_unknown
+    h = data.rstrip(b"\x00").hex(" ")
+    if h == _last_unknown:
+        return
+    _last_unknown = h
+    os.makedirs(LOG_DIR, exist_ok=True)
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {h}"
+    with open(UNKNOWN_LOG, "a") as f:
+        f.write(line + "\n")
+    print("desconhecido:", line, flush=True)
+
+
+def parse(data):
+    """(chave, valor) de um report 0x86, ou None se não for desse formato."""
+    if len(data) < 15 or data[0] != 0x86 or data[1:3] != b"\x00\xdd" or data[3] not in (1, 3):
+        return None
+    n = int.from_bytes(data[13:15], "little")
+    return bytes(data[11:13]), bytes(data[15:15 + n])
+
+
+def handle(st, data):
+    """Atualiza o estado; devolve True se algo mudou."""
+    kv = parse(data)
+    if kv is None:
+        log_unknown(data)
+        return False
+    key, v = kv
+    if key in K_IGNORE:
+        return False
+    if len(v) != 1:
+        log_unknown(data)
+        return False
+    val = v[0]
+    if key == K_STATUS and val in (0xFF, 0x7F):
+        on = val == 0xFF
+        if on != st.connected:
+            print(f"fone: {'ligado' if on else 'desligado'} ({st.link})", flush=True)
+            st.just_connected = on
+        st.connected = on
+        if not on:
+            st.mic_muted = None
+            st.volume_raw = None
+    elif key == K_MIC and val in (0xFF, 0x7F):
+        muted = val == 0xFF
+        if muted != st.mic_muted:
+            print(f"mic: {'mutado' if muted else 'ativo'} ({st.link})", flush=True)
+            sync_pipewire_mute(muted)  # também na 1ª leitura (None → estado), ao abrir/ligar o fone
+        st.mic_muted = muted
+        st.connected = True
+    elif key == K_VOLUME:
+        st.volume_raw = val
+        st.connected = True
+    elif key == K_BATTERY:
+        # Com o fone desligado o dongle não responde a bateria (e não deve mandar 0d).
+        st.set_battery(val)
+        st.connected = True
+    else:
+        log_unknown(data)
+        return False
+    st.last_event = time.time()
+    return True
+
+
+def run():
+    st = State()
+    write_state(st)
+    while True:
+        path, pid = find_hidraw()
+        if not path:
+            if st.dongle or st.error:
+                st.reset(dongle=False)
+            write_state(st)
+            time.sleep(2)
+            continue
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        except PermissionError:
+            st.reset(dongle=True, link=LINKS[pid])
+            st.error = f"sem permissão em {path} (instale a regra udev)"
+            write_state(st)
+            time.sleep(5)
+            continue
+        print(f"lendo {path} ({LINKS[pid]})", flush=True)
+        st.reset(dongle=True, link=LINKS[pid])
+        if pid == 0x2126:
+            st.connected = True  # no cabo o fone está, por definição, ligado ao PC
+        write_state(st)
+        last_write = 0.0
+        next_status = 0.0    # consulta já na abertura
+        next_battery = 0.0
+        pending = []         # consultas a enviar, uma por volta (o dongle responde em ~60 ms)
+        try:
+            while True:
+                now = time.time()
+                if now >= next_status:
+                    pending.append(K_STATUS)
+                    next_status = now + POLL_STATUS
+                if now >= next_battery and st.connected is not False:
+                    pending += [K_BATTERY, K_MIC]
+                    next_battery = now + POLL_BATTERY
+                if st.just_connected:
+                    st.just_connected = False
+                    pending += [K_BATTERY, K_MIC]
+                    next_battery = now + POLL_BATTERY
+                if pending:
+                    send_query(fd, pending.pop(0))
+                timeout = 0.1 if pending else max(0.1, min(HEARTBEAT, next_status - time.time()))
+                r, _, _ = select.select([fd], [], [], timeout)
+                changed = False
+                if r:
+                    try:
+                        data = os.read(fd, 64)
+                    except BlockingIOError:
+                        data = b""
+                    if data:
+                        changed = handle(st, data)
+                if changed or time.time() - last_write >= HEARTBEAT:
+                    write_state(st)
+                    last_write = time.time()
+        except OSError as e:  # dongle removido (ENODEV) etc.
+            print(f"dispositivo perdido: {e}", flush=True)
+        finally:
+            os.close(fd)
+        st.reset(dongle=False)
+        write_state(st)
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    try:
+        run()
+    except KeyboardInterrupt:
+        sys.exit(0)

@@ -1,0 +1,11 @@
+[Unit]
+Description=JBL Quantum 650 headset state daemon (hidraw)
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/env python3 -u %h/.local/lib/jbl-quantum650/jblq650d.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

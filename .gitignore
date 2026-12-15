@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+
+# notas locais e capturas USB (têm dados da máquina/do fone)
+CLAUDE.md
+captures/
