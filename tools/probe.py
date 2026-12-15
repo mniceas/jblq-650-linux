@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Sonda para achar a bateria do JBL Quantum 650.
+"""Sonda do protocolo HID do JBL Quantum 650.
 
-  probe.py feature            lê os feature reports (só leitura, HIDIOCGFEATURE)
   probe.py listen [seg]       mostra todos os reports que chegarem, com hora
   probe.py listen [seg] cabo  idem, mas no fone ligado pelo cabo (0ecb:2126)
   probe.py query [chave ...]  envia consultas (SET_REPORT feature 0x88) e mostra as respostas 0x86;
@@ -18,11 +17,6 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "daemon"))
 from jblq650d import find_hidraw  # noqa: E402
-
-
-def HIDIOCGFEATURE(length):
-    # _IOC(_IOC_READ|_IOC_WRITE, 'H', 0x07, len)
-    return (3 << 30) | (length << 16) | (ord("H") << 8) | 0x07
 
 
 def HIDIOCSFEATURE(length):
@@ -59,24 +53,6 @@ def cmd_query(path, keys):
         os.close(fd)
 
 
-def get_feature(fd, report_id, size=64):
-    buf = bytearray(size)
-    buf[0] = report_id
-    n = fcntl.ioctl(fd, HIDIOCGFEATURE(size), buf)
-    return bytes(buf[:n])
-
-
-def cmd_feature(path):
-    fd = os.open(path, os.O_RDWR)
-    for rid in (0x88,):
-        try:
-            data = get_feature(fd, rid)
-            print(f"feature 0x{rid:02x} ({len(data)} B): {data.hex(' ')}")
-        except OSError as e:
-            print(f"feature 0x{rid:02x}: erro {e}")
-    os.close(fd)
-
-
 def cmd_listen(path, seconds):
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     end = time.time() + seconds
@@ -94,14 +70,14 @@ def cmd_listen(path, seconds):
 
 
 def main():
-    mode = sys.argv[1] if len(sys.argv) > 1 else "feature"
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    if mode not in ("listen", "query"):
+        sys.exit(__doc__)
     pids = (0x2126,) if "cabo" in sys.argv[2:] else (0x2125,)
     path, _ = find_hidraw(pids)
     if not path:
         sys.exit(f"0ecb:{pids[0]:04x} com report 0x86 não encontrado")
-    if mode == "feature":
-        cmd_feature(path)
-    elif mode == "query":
+    if mode == "query":
         keys = [bytes.fromhex(k.ljust(4, "0")) for k in sys.argv[2:] if k != "cabo"] or \
                [bytes.fromhex("0d00"), bytes.fromhex("3500")]
         cmd_query(path, keys)

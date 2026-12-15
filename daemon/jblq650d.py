@@ -211,14 +211,11 @@ class State:
         self.just_connected = False  # o fone acabou de ligar: pedir bateria e mic
         self.connected = None      # None = desconhecido
         self.mic_muted = None
-        self.volume_raw = None
-        self.last_event = None
         self.error = None
 
     def to_dict(self):
         return {
             "updated": time.time(),
-            "pid": os.getpid(),
             "dongle": self.dongle,
             "link": self.link,
             "connected": self.connected,
@@ -227,8 +224,6 @@ class State:
             "charging": self.charging,
             "battery_updated": self.battery_updated,
             "charge_ended": self.charge_ended,
-            "volume_raw": self.volume_raw,
-            "last_event": self.last_event,
             "error": self.error,
         }
 
@@ -286,7 +281,6 @@ def handle(st, data):
         st.connected = on
         if not on:
             st.mic_muted = None
-            st.volume_raw = None
     elif key == K_MIC and val in (0xFF, 0x7F):
         muted = val == 0xFF
         if muted != st.mic_muted:
@@ -295,8 +289,7 @@ def handle(st, data):
         st.mic_muted = muted
         st.connected = True
     elif key == K_VOLUME:
-        st.volume_raw = val
-        st.connected = True
+        st.connected = True  # volume não é exibido; só confirma que o fone está ligado
     elif key == K_BATTERY:
         # Com o fone desligado o dongle não responde a bateria (e não deve mandar 0d).
         st.set_battery(val)
@@ -304,7 +297,6 @@ def handle(st, data):
     else:
         log_unknown(data)
         return False
-    st.last_event = time.time()
     return True
 
 
