@@ -4,3 +4,6 @@ __pycache__/
 # notas locais e capturas USB (têm dados da máquina/do fone)
 CLAUDE.md
 captures/
+
+# logo sem licença livre (ex.: JBL Quantum): só para uso local, o install.sh copia para o widget
+logos/

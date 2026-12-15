@@ -11,7 +11,9 @@ Widget para o painel do KDE Plasma 6 que mostra o estado do headset **JBL Quantu
 
 O ícone é um headset com um selo de microfone (vermelho quando mutado) e, quando está no cabo,
 um selo de plugue (verde enquanto carrega). Clicar nele abre um popup com conexão, microfone e
-bateria.
+bateria. **Com o fone desligado ou sem o dongle, o widget some do painel** e volta sozinho quando o
+fone conecta (se houver algum problema, como o daemon parado, ele continua visível para mostrar o
+erro).
 
 ## Requisitos
 
@@ -36,7 +38,8 @@ sudo uma vez, para o seu usuário poder ler o fone sem root). Depois instala o d
 de usuário e o widget, e pergunta se pode adicionar o widget aos painéis que têm bandeja. Use
 `--painel` ou `--sem-painel` para não perguntar.
 
-O widget entra no fim do painel. Para mudar de lugar, entre no modo de edição do painel.
+O widget entra no fim do painel. Para mudar de lugar, entre no modo de edição do painel com o
+fone ligado: com o fone desligado o widget fica invisível também no modo de edição.
 
 Para **atualizar**, rode `./install.sh` de novo e depois recarregue o Plasma:
 `systemctl --user restart plasma-plasmashell`.
@@ -95,3 +98,8 @@ explorar o fone: `listen` mostra os reports e `query` faz consultas.
 ## Licença
 
 MIT (ver `LICENSE`).
+
+O logo da JBL no popup vem do [Simple Icons](https://simpleicons.org) (CC0). A marca pertence ao
+seu dono e aparece só para identificar o aparelho. O logo do JBL Quantum não tem licença livre e
+por isso não vem com o widget. Para usá-lo (ou qualquer outro logo), salve um SVG de uma cor com
+fundo transparente em `logos/logo.svg` (a pasta fica fora do git) e rode `./install.sh` de novo.

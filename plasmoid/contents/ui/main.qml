@@ -16,6 +16,11 @@ PlasmoidItem {
     readonly property bool dongle: daemonAlive && st.dongle === true
     readonly property bool connected: dongle && st.connected === true
     readonly property bool muted: connected && st.mic_muted === true
+    // Sem fone conectado o widget some do painel (largura zero) e o popup fecha. Com problema
+    // (daemon parado, sem permissão…) ele continua visível, senão o erro passaria despercebido.
+    readonly property bool problem: !daemonAlive || !!st.error
+    readonly property bool shown: connected || problem
+    onShownChanged: if (!shown) expanded = false
     readonly property string link: dongle && st.link ? st.link : ""
     readonly property var battery: daemonAlive && typeof st.battery === "number" ? st.battery : null
     readonly property bool charging: battery !== null && st.charging === true
@@ -101,7 +106,7 @@ PlasmoidItem {
                                             : "audio-input-microphone-symbolic"
 
     Plasmoid.icon: "audio-headset"
-    Plasmoid.status: dongle ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.PassiveStatus
+    Plasmoid.status: shown ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.HiddenStatus
     toolTipMainText: "JBL Quantum 650"
     toolTipSubText: connText() + (connected ? " · Mic: " + micText() : "")
                     + (battery !== null ? " · Bateria: " + batteryText() : "")
@@ -111,9 +116,10 @@ PlasmoidItem {
         id: compact
         onClicked: root.expanded = !root.expanded
         hoverEnabled: true
+        visible: root.shown
         // Como widget no painel (fora da bandeja): mesmo tamanho dos ícones da bandeja.
         readonly property int iconSize: Kirigami.Units.iconSizes.smallMedium
-        Layout.minimumWidth: iconSize + Kirigami.Units.smallSpacing * 2
+        Layout.minimumWidth: root.shown ? iconSize + Kirigami.Units.smallSpacing * 2 : 0
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
 
@@ -185,8 +191,10 @@ PlasmoidItem {
     fullRepresentation: PlasmaExtras.Representation {
         id: full
         readonly property int pad: Kirigami.Units.largeSpacing
+        // Largura fixa: sem máximo o Plasma reaplica o popupWidth salvo, que pode ser maior.
         Layout.preferredWidth: Kirigami.Units.gridUnit * 13
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 11
+        Layout.minimumWidth: Layout.preferredWidth
+        Layout.maximumWidth: Layout.preferredWidth
         Layout.preferredHeight: heading.implicitHeight + grid.implicitHeight + pad * 2
         Layout.minimumHeight: Layout.preferredHeight
         Layout.maximumHeight: Layout.preferredHeight
@@ -196,14 +204,30 @@ PlasmoidItem {
             RowLayout {
                 anchors.fill: parent
                 spacing: Kirigami.Units.smallSpacing
+                // Logo na cor do tema: o da JBL (Simple Icons, CC0) ou um local (logos/logo.svg, ver
+                // install.sh). A largura segue a proporção do SVG, para um logo largo não encolher.
+                Image {
+                    id: logoProbe
+                    visible: false
+                    source: Qt.resolvedUrl("../images/logo.svg")
+                }
                 Kirigami.Icon {
-                    source: "audio-headset"
-                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
-                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                    id: logo
+                    readonly property real aspect: logoProbe.implicitHeight > 0
+                                                   ? Math.min(10, logoProbe.implicitWidth / logoProbe.implicitHeight) : 1
+                    // Logo largo (wordmark, ex.: "JBL QUANTUM"): mais baixo, e o título vira só o modelo.
+                    readonly property bool wordmark: aspect > 2
+                    source: logoProbe.source
+                    fallback: "audio-headset-symbolic"
+                    roundToIconSize: false
+                    isMask: true
+                    color: Kirigami.Theme.textColor
+                    Layout.preferredHeight: wordmark ? Kirigami.Units.iconSizes.small : Kirigami.Units.iconSizes.smallMedium
+                    Layout.preferredWidth: Math.round(Layout.preferredHeight * aspect)
                 }
                 Kirigami.Heading {
                     level: 4
-                    text: "JBL Quantum 650"
+                    text: logo.wordmark ? "650" : "JBL Quantum 650"
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                 }

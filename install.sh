@@ -83,6 +83,11 @@ else
   kpackagetool6 -t Plasma/Applet -i plasmoid >/dev/null
   ok "instalado ($PLUGIN)"
 fi
+# Logo local (fora do git, ex.: o do JBL Quantum, sem licença livre): substitui o da JBL no popup.
+if [ -f logos/logo.svg ]; then
+  cp logos/logo.svg "$PLASMOID_DIR/contents/images/logo.svg"
+  ok "logo local: logos/logo.svg"
+fi
 
 echo "Painel"
 Q=$(qdbus_cmd || true)
