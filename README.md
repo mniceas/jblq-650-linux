@@ -41,6 +41,8 @@ O widget entra no fim do painel. Para mudar de lugar, entre no modo de edição 
 Para **atualizar**, rode `./install.sh` de novo e depois recarregue o Plasma:
 `systemctl --user restart plasma-plasmashell`.
 
+<img width="240" height="123" alt="image" src="https://github.com/user-attachments/assets/d1834846-f80e-4def-8996-7d734e40cfac" />
+
 ## Desinstalar
 
 ```sh
