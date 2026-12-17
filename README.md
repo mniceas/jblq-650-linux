@@ -5,6 +5,9 @@ Widget para o painel do KDE Plasma 6 que mostra o estado do headset **JBL Quantu
 
 - **Microfone** mutado ou ativo, seguindo o botão de mute do fone. O mute também é aplicado ao
   microfone do fone no PipeWire, para o sistema e os programas verem.
+- **Mutar pelo PC:** clique no ícone do microfone no popup ou use o clique do meio no ícone do
+  painel. Muta o próprio fone (com o aviso sonoro), o mesmo estado do botão físico, então os dois
+  nunca ficam fora de sincronia.
 - **Bateria**, com indicação de carregando e aviso quando a leitura é aproximada.
 - **Fone ligado ou desligado.**
 - **Retorno da voz (sidetone):** liga ou desliga e escolhe o nível (baixo, médio ou alto), direto
@@ -100,7 +103,8 @@ adicione `Environment=...` na seção `[Service]`:
   real e sobe rápido, por isso o widget mostra `~N% · carregando`. Ao tirar o cabo, a leitura
   leva uns 3 minutos para voltar ao valor real, e o widget mostra `~N% · estabilizando`. Fora
   disso, o número é o mesmo do QuantumENGINE.
-- **O mute só vai do fone para o sistema.** Mutar pelo sistema não muta o fone.
+- **Mutar pelo sistema (configurações de som, outros apps) não muta o fone.** Para mutar o fone
+  pelo PC, use o widget.
 - **Voz baixa no Discord ou em outro app de voz?** O 100% do ganho do mic já é o máximo do
   hardware (0 dB). O que costuma baixar a voz é o "controle automático de ganho" desses apps, que
   reduz o volume do microfone no sistema. Desligue-o nas configurações de voz do app ou impeça o
@@ -136,10 +140,10 @@ O daemon (`daemon/jblq650d.py`) abre o `hidraw` do dongle ou do fone no cabo e c
 fone pelo protocolo HID da JBL: consulta pelo feature report `0x88`, respostas e eventos pelo
 input report `0x86`. As consultas são as mesmas que o QuantumENGINE faz, obtidas capturando o
 tráfego USB dele numa máquina virtual Windows. As únicas escritas no fone são as do retorno da
-voz, com o mesmo comando do QuantumENGINE. O estado vai para
+voz e do mute, com os mesmos comandos do QuantumENGINE. O estado vai para
 `$XDG_RUNTIME_DIR/jbl-quantum650/state.json`, que o widget lê a cada segundo. Para mudar o
 retorno da voz e o ganho do mic, o widget manda comandos ao daemon pelo FIFO
-`$XDG_RUNTIME_DIR/jbl-quantum650/ctl` (`sidetone on|off|1|2|3`, `mic-gain 0..100`, `noise on|off`; ex.: `echo "sidetone on" > …/ctl`).
+`$XDG_RUNTIME_DIR/jbl-quantum650/ctl` (`sidetone on|off|1|2|3`, `mic-gain 0..100`, `noise on|off`, `mic mute|unmute|toggle`; ex.: `echo "sidetone on" > …/ctl`).
 
 Detalhes do protocolo estão no começo do `daemon/jblq650d.py`. O `tools/probe.py` serve para
 explorar o fone: `listen` mostra os reports e `query` faz consultas.

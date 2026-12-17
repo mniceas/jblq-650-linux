@@ -151,11 +151,20 @@ PlasmoidItem {
         .concat(connected ? [i18n("Mic: %1", micText())] : [])
         .concat(battery !== null ? [i18n("Battery: %1", batteryText())] : [])
         .join(" · ")
+        + (connected ? "\n" + i18n("Middle-click to mute or unmute") : "")
 
     // Bandeja: headset + selo do microfone no canto inferior direito (vermelho quando mutado).
     compactRepresentation: MouseArea {
         id: compact
-        onClicked: root.expanded = !root.expanded
+        // Clique do meio muta/desmuta o fone (como o controle de volume do Plasma); o normal abre o popup.
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+        onClicked: (mouse) => {
+            if (mouse.button === Qt.MiddleButton) {
+                if (root.connected) root.send("mic toggle")
+            } else {
+                root.expanded = !root.expanded
+            }
+        }
         hoverEnabled: true
         visible: root.shown
         // Como widget no painel (fora da bandeja): mesmo tamanho dos ícones da bandeja.
@@ -309,13 +318,33 @@ PlasmoidItem {
                 Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
             }
 
+            // O ícone do microfone é o botão de mute: muta o próprio fone, o mesmo estado do botão
+            // físico (o fone toca o aviso e avisa o daemon), então os dois nunca ficam fora de sincronia.
             Kirigami.Icon {
+                id: micIconButton
+                readonly property bool usable: root.connected && typeof st.mic_muted === "boolean"
                 source: root.muted ? "microphone-sensitivity-muted" : "audio-input-microphone"
                 implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth
+                active: micMouse.containsMouse && usable
+                MouseArea {
+                    id: micMouse
+                    anchors.fill: parent
+                    anchors.margins: -Kirigami.Units.smallSpacing  // área de clique um pouco maior
+                    enabled: micIconButton.usable
+                    hoverEnabled: true
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: root.send(root.muted ? "mic unmute" : "mic mute")
+                }
+                PlasmaComponents3.ToolTip {
+                    visible: micMouse.containsMouse && micIconButton.usable
+                    text: root.muted ? i18n("Unmute microphone") : i18n("Mute microphone")
+                }
             }
             PlasmaComponents3.Label { text: i18n("Microphone") }
             PlasmaComponents3.Label {
-                text: root.micText()
+                // Com a redução de ruído rodando, o estado avisa que o microfone está filtrado.
+                text: root.connected && !root.muted && st.noise_active === true
+                      ? i18nc("microphone state", "%1 · noise reduction", root.micText()) : root.micText()
                 color: root.muted ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
                 font.bold: root.connected
                 Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight

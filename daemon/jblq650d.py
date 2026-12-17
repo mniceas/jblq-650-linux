@@ -11,7 +11,8 @@ Consulta (a mesma do QuantumENGINE, capturada numa VM): SET_REPORT feature 0x88
 `88 00 dd 01 00 01 00 02 00 KK KK`. Chaves usadas:
   35 00  fone ligado: ff / desligado: 7f   (consultado a cada POLL_STATUS s)
   0d 00  bateria: & 0x7F = %, bit 7 = carregando (consultado a cada POLL_BATTERY s)
-  03 0c  mic: ff mutado / 7f ativo
+  03 0c  mic: ff mutado / 7f ativo (escrita: 80 muta, 00 desmuta; o fone toca o aviso e manda o
+         evento, como no botão físico, então os dois ficam sempre em sincronia)
   23 00  sidetone (retorno da voz): bit 7 = ligado, bits 0-6 = nível 1..3 (o nível fica guardado
          quando desliga: 01/02/03 = desligado, 81/82/83 = ligado)
 Escrita (igual ao QuantumENGINE): `88 00 dd 02 00 01 00 LL 00 KK KK NN NN <valor>`, LL = 4 + NN; o fone
@@ -37,6 +38,7 @@ Comandos do widget: uma linha por comando no FIFO $XDG_RUNTIME_DIR/jbl-quantum65
   sidetone 1|2|3      liga o retorno da voz nesse nível
   mic-gain 0..100     ganho do mic em %
   noise on|off        redução de ruído
+  mic mute|unmute|toggle  muta o próprio fone (o mesmo estado do botão físico)
 """
 import fcntl
 import json
@@ -544,6 +546,12 @@ def handle_command(st, fd, cmd, noise=None, settings=None):
             level = (st.sidetone_level or 1) if arg == "on" else int(arg)
             value = 0x80 | level
         send_set(fd, K_SIDETONE, bytes([value]))
+    elif name == "mic" and arg in ("mute", "unmute", "toggle"):
+        if fd is None or not st.connected:
+            print("mic: fone não conectado", flush=True)
+            return
+        mute = (not st.mic_muted) if arg == "toggle" else arg == "mute"
+        send_set(fd, K_MIC, bytes([0x80 if mute else 0x00]))  # o fone confirma com o evento 03 0c
     elif name == "noise" and arg in ("on", "off") and settings is not None:
         settings["noise_suppression"] = arg == "on"
         save_settings(settings)

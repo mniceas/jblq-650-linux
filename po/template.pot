@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.github.mniceas.jblquantum650\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 14:50-0300\n"
+"POT-Creation-Date: 2026-12-17 15:00-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -86,6 +86,9 @@ msgstr ""
 msgid "Battery: %1"
 msgstr ""
 
+msgid "Middle-click to mute or unmute"
+msgstr ""
+
 msgid "Headset settings"
 msgstr ""
 
@@ -96,7 +99,17 @@ msgctxt "daemon state, short"
 msgid "Not installed"
 msgstr ""
 
+msgid "Unmute microphone"
+msgstr ""
+
+msgid "Mute microphone"
+msgstr ""
+
 msgid "Microphone"
+msgstr ""
+
+msgctxt "microphone state"
+msgid "%1 · noise reduction"
 msgstr ""
 
 msgid "Battery"
