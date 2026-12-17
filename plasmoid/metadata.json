@@ -7,7 +7,7 @@
         "Icon": "audio-headset",
         "Category": "System Information",
         "License": "MIT",
-        "Version": "0.2",
+        "Version": "0.3",
         "Website": "https://github.com/mniceas/jblq-650-linux",
         "BugReportUrl": "https://github.com/mniceas/jblq-650-linux/issues",
         "Authors": [{ "Name": "Matheus Nicéas" }]

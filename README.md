@@ -7,6 +7,10 @@ Widget para o painel do KDE Plasma 6 que mostra o estado do headset **JBL Quantu
   microfone do fone no PipeWire, para o sistema e os programas verem.
 - **Bateria**, com indicação de carregando e aviso quando a leitura é aproximada.
 - **Fone ligado ou desligado.**
+- **Retorno da voz (sidetone):** desligado, baixo, médio ou alto, direto no fone, como no
+  QuantumENGINE.
+- **Ganho do mic:** o ganho de hardware do microfone (o mesmo do QuantumENGINE). Fica no máximo
+  por padrão: o daemon põe em 100% sempre que o fone conecta.
 - **Avisos** de bateria baixa (20% e 10%) e de carga completa no cabo.
 
 O ícone é um headset com um selo de microfone (vermelho quando mutado) e, quando está no cabo,
@@ -76,6 +80,7 @@ adicione `Environment=...` na seção `[Service]`:
 |---|---|---|
 | `JBL_LOW_LEVELS` | `20,10` | Níveis do aviso de bateria baixa; o menor é crítico (fica na tela) |
 | `JBL_SYNC_PIPEWIRE` | `1` | `0` desliga a cópia do mute do fone para o PipeWire |
+| `JBL_MIC_MAX` | `1` | `0` não põe o ganho do mic em 100% ao conectar o fone |
 
 ## Bom saber
 
@@ -84,6 +89,20 @@ adicione `Environment=...` na seção `[Service]`:
   leva uns 3 minutos para voltar ao valor real, e o widget mostra `~N% · estabilizando`. Fora
   disso, o número é o mesmo do QuantumENGINE.
 - **O mute só vai do fone para o sistema.** Mutar pelo sistema não muta o fone.
+- **Voz baixa no Discord ou em outro app de voz?** O 100% do ganho do mic já é o máximo do
+  hardware (0 dB). O que costuma baixar a voz é o "controle automático de ganho" desses apps, que
+  reduz o volume do microfone no sistema. Desligue-o nas configurações de voz do app ou impeça o
+  app de mexer no volume com uma regra do PipeWire, em
+  `~/.config/pipewire/pipewire-pulse.conf.d/90-bloquear-volume-mic.conf`:
+  ```
+  pulse.rules = [
+      {
+          matches = [ { application.process.binary = "~^([Dd]iscord|[Ff]luxer).*" } ]
+          actions = { quirks = [ block-source-volume ] }
+      }
+  ]
+  ```
+  Depois, `systemctl --user restart pipewire-pulse`. O app continua podendo mutar.
 - **Com o cabo USB-C plugado, o dongle (que continua no PC) enche o log do kernel** com
   `input irq status -75`. É um problema do dongle e do kernel, não deste projeto. Se for carregar
   por muito tempo, tire o dongle do USB.
@@ -104,8 +123,11 @@ adicione `Environment=...` na seção `[Service]`:
 O daemon (`daemon/jblq650d.py`) abre o `hidraw` do dongle ou do fone no cabo e conversa com o
 fone pelo protocolo HID da JBL: consulta pelo feature report `0x88`, respostas e eventos pelo
 input report `0x86`. As consultas são as mesmas que o QuantumENGINE faz, obtidas capturando o
-tráfego USB dele numa máquina virtual Windows. Só lê informações, não muda nenhuma configuração do fone. O estado vai para
-`$XDG_RUNTIME_DIR/jbl-quantum650/state.json`, que o widget lê a cada segundo.
+tráfego USB dele numa máquina virtual Windows. As únicas escritas no fone são as do retorno da
+voz, com o mesmo comando do QuantumENGINE. O estado vai para
+`$XDG_RUNTIME_DIR/jbl-quantum650/state.json`, que o widget lê a cada segundo. Para mudar o
+retorno da voz e o ganho do mic, o widget manda comandos ao daemon pelo FIFO
+`$XDG_RUNTIME_DIR/jbl-quantum650/ctl` (ex.: `echo "sidetone 2" > …/ctl`).
 
 Detalhes do protocolo estão no começo do `daemon/jblq650d.py`. O `tools/probe.py` serve para
 explorar o fone: `listen` mostra os reports e `query` faz consultas.

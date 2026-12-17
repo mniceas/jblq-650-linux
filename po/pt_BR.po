@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.github.mniceas.jblquantum650\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 12:06-0300\n"
+"POT-Creation-Date: 2026-12-17 14:19-0300\n"
 "PO-Revision-Date: 2026-12-17 12:00-0300\n"
 "Last-Translator: Matheus Nicéas\n"
 "Language-Team: Portuguese (Brazil)\n"
@@ -94,6 +94,35 @@ msgstr "Microfone"
 
 msgid "Battery"
 msgstr "Bateria"
+
+msgid "Sidetone"
+msgstr "Retorno da voz"
+
+msgid "Hear your own voice in the headset"
+msgstr "Ouvir a própria voz no fone"
+
+msgctxt "sidetone level"
+msgid "Off"
+msgstr "Desligado"
+
+msgctxt "sidetone level"
+msgid "Low"
+msgstr "Baixo"
+
+msgctxt "sidetone level"
+msgid "Medium"
+msgstr "Médio"
+
+msgctxt "sidetone level"
+msgid "High"
+msgstr "Alto"
+
+msgid "Mic gain"
+msgstr "Ganho do mic"
+
+msgctxt "mic gain percent"
+msgid "%1%"
+msgstr "%1%"
 
 msgid ""
 "This widget needs the jbl-quantum650d daemon, which reads the headset over "

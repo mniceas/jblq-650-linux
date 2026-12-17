@@ -12,16 +12,29 @@ Consulta (a mesma do QuantumENGINE, capturada numa VM): SET_REPORT feature 0x88
   35 00  fone ligado: ff / desligado: 7f   (consultado a cada POLL_STATUS s)
   0d 00  bateria: & 0x7F = %, bit 7 = carregando (consultado a cada POLL_BATTERY s)
   03 0c  mic: ff mutado / 7f ativo
+  23 00  sidetone (retorno da voz): bit 7 = ligado, bits 0-6 = nível 1..3 (o nível fica guardado
+         quando desliga: 01/02/03 = desligado, 81/82/83 = ligado)
+Escrita (igual ao QuantumENGINE): `88 00 dd 02 00 01 00 LL 00 KK KK NN NN <valor>`, LL = 4 + NN; o fone
+confirma com um evento 0x86 da mesma chave.
 O último valor da bateria fica em battery.json (lido ao iniciar) e cada leitura vai para battery.log.
 
 Mute → PipeWire: quando o mic do fone muda (botão), aplica o mesmo mute na fonte de captura do
 fone no PipeWire (pactl), para o sistema e os programas verem o mute. Só nesse sentido: mutar pelo
 sistema não muta o fone. Desligar com JBL_SYNC_PIPEWIRE=0 no ambiente do serviço.
+
+Ganho do mic: é o controle de hardware do próprio fone (UAC, −74..0 dB), o mesmo volume da fonte no
+PipeWire. O daemon põe em 100% (0 dB, o máximo) ao achar o dongle e ao ligar o fone; desligar com
+JBL_MIC_MAX=0. O valor atual vai para o state.json (mic_gain).
+
+Comandos do widget: uma linha por comando no FIFO $XDG_RUNTIME_DIR/jbl-quantum650/ctl:
+  sidetone 0|1|2|3    desliga ou liga o retorno da voz num nível
+  mic-gain 0..100     ganho do mic em %
 """
 import fcntl
 import json
 import os
 import select
+import signal
 import subprocess
 import sys
 import time
@@ -33,6 +46,7 @@ LINKS = {0x2126: "cabo", 0x2125: "dongle"}
 
 RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "jbl-quantum650")
 STATE_FILE = os.path.join(RUNTIME, "state.json")
+CTL_FIFO = os.path.join(RUNTIME, "ctl")
 LOG_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "jbl-quantum650")
 UNKNOWN_LOG = os.path.join(LOG_DIR, "unknown.log")
 BATTERY_FILE = os.path.join(LOG_DIR, "battery.json")
@@ -47,6 +61,7 @@ LOW_LEVELS = sorted((int(x) for x in os.environ.get("JBL_LOW_LEVELS", "20,10").s
                     reverse=True)
 LOW_REARM = 5  # o nível volta a valer ao carregar ou ao subir 5% acima dele (a leitura oscila ±1%)
 SYNC_PIPEWIRE = os.environ.get("JBL_SYNC_PIPEWIRE", "1") != "0"
+MIC_MAX = os.environ.get("JBL_MIC_MAX", "1") != "0"
 SOURCE_MATCH = "JBL_Quantum_650"  # o nome da fonte muda (ex.: …-00.mono-fallback, …-00.2.mono-fallback)
 
 
@@ -56,6 +71,32 @@ def pipewire_sources():
                          text=True, timeout=3, check=True).stdout
     names = [l.split("\t")[1] for l in out.splitlines() if "\t" in l]
     return [n for n in names if n.startswith("alsa_input.") and SOURCE_MATCH in n]
+
+
+def mic_gain():
+    """Volume (%) da fonte de captura do fone no PipeWire, ou None."""
+    try:
+        sources = pipewire_sources()
+        if not sources:
+            return None
+        out = subprocess.run(["pactl", "get-source-volume", sources[0]], capture_output=True,
+                             text=True, timeout=3, check=True).stdout
+        pct = [int(w[:-1]) for w in out.split() if w.endswith("%") and w[:-1].isdigit()]
+        return pct[0] if pct else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def set_mic_gain(pct, why):
+    pct = max(0, min(100, int(pct)))
+    try:
+        sources = pipewire_sources()
+        for name in sources:
+            subprocess.run(["pactl", "set-source-volume", name, f"{pct}%"], timeout=3, check=True)
+        if sources:
+            print(f"ganho do mic: {pct}% ({why})", flush=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"ganho do mic: erro: {e}", flush=True)
 
 
 def notify(title, body, icon, urgency="normal"):
@@ -86,7 +127,8 @@ def sync_pipewire_mute(muted):
 
 
 K_STATUS, K_BATTERY, K_MIC, K_VOLUME = b"\x35\x00", b"\x0d\x00", b"\x03\x0c", b"\x14\x00"
-K_IGNORE = {b"\x3f\x00", b"\x00\x0c", b"\x23\x00"}  # 3f = status do dongle; 00 0c e 23 00 chegam ao ligar o fone (significado desconhecido)
+K_SIDETONE = b"\x23\x00"
+K_IGNORE = {b"\x3f\x00", b"\x00\x0c"}  # 3f = status do dongle; 00 0c chega ao ligar o fone (significado desconhecido)
 
 
 def HIDIOCSFEATURE(length):
@@ -98,6 +140,35 @@ def send_query(fd, key):
     buf[:9] = bytes.fromhex("88 00 dd 01 00 01 00 02 00")
     buf[9:11] = key
     fcntl.ioctl(fd, HIDIOCSFEATURE(64), buf)
+
+
+def send_set(fd, key, value):
+    body = key + len(value).to_bytes(2, "little") + value
+    buf = bytearray(64)
+    buf[:7] = bytes.fromhex("88 00 dd 02 00 01 00")
+    buf[7:9] = len(body).to_bytes(2, "little")
+    buf[9:9 + len(body)] = body
+    fcntl.ioctl(fd, HIDIOCSFEATURE(64), buf)
+
+
+def open_ctl():
+    """Cria o FIFO de comandos e o abre para leitura sem bloquear (O_RDWR: nunca dá EOF)."""
+    os.makedirs(RUNTIME, exist_ok=True)
+    try:
+        os.unlink(CTL_FIFO)
+    except FileNotFoundError:
+        pass
+    os.mkfifo(CTL_FIFO, 0o600)
+    return os.open(CTL_FIFO, os.O_RDWR | os.O_NONBLOCK)
+
+
+def read_ctl(ctl):
+    """Comandos completos (linhas) que chegaram no FIFO."""
+    try:
+        data = os.read(ctl, 4096)
+    except BlockingIOError:
+        return []
+    return [l.split() for l in data.decode(errors="replace").splitlines() if l.strip()]
 
 
 def find_hidraw(pids=tuple(LINKS)):
@@ -211,6 +282,8 @@ class State:
         self.just_connected = False  # o fone acabou de ligar: pedir bateria e mic
         self.connected = None      # None = desconhecido
         self.mic_muted = None
+        self.sidetone = None       # 0 = desligado, 1..3 = nível
+        self.mic_gain = None       # % (fonte do fone no PipeWire)
         self.error = None
         self.error_code = None     # para o widget traduzir: "permission"
 
@@ -221,6 +294,8 @@ class State:
             "link": self.link,
             "connected": self.connected,
             "mic_muted": self.mic_muted,
+            "sidetone": self.sidetone,
+            "mic_gain": self.mic_gain,
             "battery": self.battery,
             "charging": self.charging,
             "battery_updated": self.battery_updated,
@@ -290,6 +365,12 @@ def handle(st, data):
             sync_pipewire_mute(muted)  # também na 1ª leitura (None → estado), ao abrir/ligar o fone
         st.mic_muted = muted
         st.connected = True
+    elif key == K_SIDETONE:
+        level = val & 0x7F if val & 0x80 else 0
+        if level != st.sidetone:
+            print(f"sidetone: {'desligado' if not level else f'nível {level}'}", flush=True)
+        st.sidetone = level
+        st.connected = True
     elif key == K_VOLUME:
         st.connected = True  # volume não é exibido; só confirma que o fone está ligado
     elif key == K_BATTERY:
@@ -302,8 +383,29 @@ def handle(st, data):
     return True
 
 
+def handle_command(st, fd, cmd):
+    """Executa um comando do widget. fd = hidraw aberto, ou None sem dispositivo."""
+    try:
+        name, arg = cmd[0], int(cmd[1])
+    except (IndexError, ValueError):
+        print(f"comando inválido: {' '.join(cmd)}", flush=True)
+        return
+    if name == "sidetone" and 0 <= arg <= 3:
+        if fd is None or not st.connected:
+            print("sidetone: fone não conectado", flush=True)
+            return
+        # Desligar = 00, como o QuantumENGINE (o fone guarda o último nível e responde 01..03).
+        send_set(fd, K_SIDETONE, bytes([0x80 | arg if arg else 0]))
+    elif name == "mic-gain" and 0 <= arg <= 100:
+        set_mic_gain(arg, "widget")
+        st.mic_gain = mic_gain()
+    else:
+        print(f"comando inválido: {' '.join(cmd)}", flush=True)
+
+
 def run():
     st = State()
+    ctl = open_ctl()
     write_state(st)
     while True:
         path, pid = find_hidraw()
@@ -311,7 +413,9 @@ def run():
             if st.dongle or st.error:
                 st.reset(dongle=False)
             write_state(st)
-            time.sleep(2)
+            r, _, _ = select.select([ctl], [], [], 2)
+            for cmd in read_ctl(ctl) if r else []:
+                handle_command(st, None, cmd)
             continue
         try:
             fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
@@ -326,6 +430,9 @@ def run():
         st.reset(dongle=True, link=LINKS[pid])
         if pid == 0x2126:
             st.connected = True  # no cabo o fone está, por definição, ligado ao PC
+        if MIC_MAX:
+            set_mic_gain(100, "dongle encontrado")
+        st.mic_gain = mic_gain()
         write_state(st)
         last_write = 0.0
         next_status = 0.0    # consulta já na abertura
@@ -338,25 +445,33 @@ def run():
                     pending.append(K_STATUS)
                     next_status = now + POLL_STATUS
                 if now >= next_battery and st.connected is not False:
-                    pending += [K_BATTERY, K_MIC]
+                    pending += [K_BATTERY, K_MIC, K_SIDETONE]
                     next_battery = now + POLL_BATTERY
                 if st.just_connected:
                     st.just_connected = False
-                    pending += [K_BATTERY, K_MIC]
+                    pending += [K_BATTERY, K_MIC, K_SIDETONE]
                     next_battery = now + POLL_BATTERY
+                    if MIC_MAX:
+                        set_mic_gain(100, "fone ligado")
                 if pending:
                     send_query(fd, pending.pop(0))
                 timeout = 0.1 if pending else max(0.1, min(HEARTBEAT, next_status - time.time()))
-                r, _, _ = select.select([fd], [], [], timeout)
+                r, _, _ = select.select([fd, ctl], [], [], timeout)
                 changed = False
-                if r:
+                if ctl in r:
+                    for cmd in read_ctl(ctl):
+                        handle_command(st, fd, cmd)
+                    changed = True
+                if fd in r:
                     try:
                         data = os.read(fd, 64)
                     except BlockingIOError:
                         data = b""
                     if data:
-                        changed = handle(st, data)
+                        changed = handle(st, data) or changed
                 if changed or time.time() - last_write >= HEARTBEAT:
+                    if not changed:
+                        st.mic_gain = mic_gain()  # pode mudar por fora (ex.: configurações de som)
                     write_state(st)
                     last_write = time.time()
         except OSError as e:  # dongle removido (ENODEV) etc.
@@ -369,7 +484,15 @@ def run():
 
 
 if __name__ == "__main__":
+    # systemctl stop manda SIGTERM: sair pelo finally para apagar o FIFO (o widget não fica
+    # esperando um leitor que não existe mais).
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         run()
     except KeyboardInterrupt:
-        sys.exit(0)
+        pass
+    finally:
+        try:
+            os.unlink(CTL_FIFO)
+        except OSError:
+            pass

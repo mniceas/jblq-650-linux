@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.github.mniceas.jblquantum650\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 12:06-0300\n"
+"POT-Creation-Date: 2026-12-17 14:20-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -97,6 +97,35 @@ msgid "Microphone"
 msgstr ""
 
 msgid "Battery"
+msgstr ""
+
+msgid "Sidetone"
+msgstr ""
+
+msgid "Hear your own voice in the headset"
+msgstr ""
+
+msgctxt "sidetone level"
+msgid "Off"
+msgstr ""
+
+msgctxt "sidetone level"
+msgid "Low"
+msgstr ""
+
+msgctxt "sidetone level"
+msgid "Medium"
+msgstr ""
+
+msgctxt "sidetone level"
+msgid "High"
+msgstr ""
+
+msgid "Mic gain"
+msgstr ""
+
+msgctxt "mic gain percent"
+msgid "%1%"
 msgstr ""
 
 msgid ""

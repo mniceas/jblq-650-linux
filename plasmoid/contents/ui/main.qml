@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
@@ -34,6 +35,9 @@ PlasmoidItem {
     readonly property bool settling: battery !== null && !charging && link !== "cabo" && typeof st.charge_ended === "number"
                                      && (Date.now() / 1000 - st.charge_ended) < settleSeconds
     readonly property bool batteryApprox: charging || settling
+    // Controles do fone (só com o daemon que os suporta: versões antigas não mandam esses campos).
+    readonly property var sidetone: connected && typeof st.sidetone === "number" ? st.sidetone : null
+    readonly property var micGain: dongle && typeof st.mic_gain === "number" ? st.mic_gain : null
 
     // Sem state.json, diz se o serviço existe (parado) ou não (daemon não instalado).
     readonly property string cmd: 'cat "$XDG_RUNTIME_DIR/jbl-quantum650/state.json" 2>/dev/null || '
@@ -48,6 +52,26 @@ PlasmoidItem {
             disconnectSource(source)
             root.parse(data["stdout"])
         }
+    }
+
+    // Comandos para o daemon: uma linha no FIFO dele. O timeout evita ficar preso se o daemon sumiu.
+    P5Support.DataSource {
+        id: ctl
+        engine: "executable"
+        connectedSources: []
+        onNewData: (source, data) => disconnectSource(source)
+    }
+
+    function send(line) {
+        ctl.connectSource('f="$XDG_RUNTIME_DIR/jbl-quantum650/ctl"; [ -p "$f" ] && echo "' + line
+                          + '" | timeout 2 tee "$f" >/dev/null')
+        refresh.restart()  // lê o estado logo depois, sem esperar o próximo segundo
+    }
+
+    Timer {
+        id: refresh
+        interval: 300
+        onTriggered: exec.connectSource(root.cmd)
     }
 
     Timer {
@@ -204,7 +228,7 @@ PlasmoidItem {
         id: full
         readonly property int pad: Kirigami.Units.largeSpacing
         // Largura fixa: sem máximo o Plasma reaplica o popupWidth salvo, que pode ser maior.
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 13
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 15
         Layout.minimumWidth: Layout.preferredWidth
         Layout.maximumWidth: Layout.preferredWidth
         Layout.preferredHeight: heading.implicitHeight + content.implicitHeight + pad * 2
@@ -288,6 +312,78 @@ PlasmoidItem {
                 text: root.batteryText()
                 color: root.battery !== null && root.battery <= 15 && !root.charging ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
                 Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
+            }
+        }
+
+        // Controles do fone: retorno da voz (sidetone) e ganho do mic (hardware, 0 dB = 100%).
+        Kirigami.Separator {
+            visible: root.sidetone !== null || root.micGain !== null
+            Layout.fillWidth: true
+        }
+        GridLayout {
+            visible: root.sidetone !== null || root.micGain !== null
+            Layout.fillWidth: true
+            columns: 3
+            columnSpacing: Kirigami.Units.smallSpacing * 2
+            rowSpacing: Kirigami.Units.smallSpacing * 2
+
+            Kirigami.Icon {
+                visible: root.sidetone !== null
+                source: "audio-headphones"
+                implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth
+            }
+            PlasmaComponents3.Label {
+                visible: root.sidetone !== null
+                text: i18n("Sidetone")
+                QQC2.ToolTip.text: i18n("Hear your own voice in the headset")
+                QQC2.ToolTip.visible: sideHover.hovered
+                HoverHandler { id: sideHover }
+            }
+            PlasmaComponents3.ComboBox {
+                id: sideCombo
+                visible: root.sidetone !== null
+                Layout.fillWidth: true
+                // Largura base fixa (o ComboBox do Plasma avisa "binding loop" no log de qualquer jeito;
+                // o próprio painel do Plasma também: é do componente, sem efeito visível).
+                implicitWidth: Kirigami.Units.gridUnit * 6
+                model: [i18nc("sidetone level", "Off"), i18nc("sidetone level", "Low"),
+                        i18nc("sidetone level", "Medium"), i18nc("sidetone level", "High")]
+                onActivated: (index) => root.send("sidetone " + index)
+                Binding on currentIndex { value: root.sidetone === null ? 0 : root.sidetone }
+            }
+
+            Kirigami.Icon {
+                visible: root.micGain !== null
+                source: "microphone-sensitivity-high"
+                implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth
+            }
+            PlasmaComponents3.Label {
+                visible: root.micGain !== null
+                text: i18n("Mic gain")
+            }
+            RowLayout {
+                visible: root.micGain !== null
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                PlasmaComponents3.Slider {
+                    id: gainSlider
+                    Layout.fillWidth: true
+                    from: 0; to: 100; stepSize: 1
+                    // Enquanto arrasta, o valor é do usuário; solto, segue o do daemon.
+                    Binding on value { when: !gainSlider.pressed; value: root.micGain === null ? 100 : root.micGain }
+                    onMoved: gainSend.restart()
+                    onPressedChanged: if (!pressed) { gainSend.stop(); root.send("mic-gain " + Math.round(value)) }
+                    Timer {
+                        id: gainSend
+                        interval: 150
+                        onTriggered: root.send("mic-gain " + Math.round(gainSlider.value))
+                    }
+                }
+                PlasmaComponents3.Label {
+                    text: i18nc("mic gain percent", "%1%", Math.round(gainSlider.value))
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 2
+                    horizontalAlignment: Text.AlignRight
+                }
             }
         }
 
