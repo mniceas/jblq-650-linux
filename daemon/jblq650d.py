@@ -26,10 +26,17 @@ Ganho do mic: é o controle de hardware do próprio fone (UAC, −74..0 dB), o m
 PipeWire. O daemon põe em 100% (0 dB, o máximo) ao achar o dongle e ao ligar o fone; desligar com
 JBL_MIC_MAX=0. O valor atual vai para o state.json (mic_gain).
 
+Redução de ruído (opcional, padrão desligada): o fone não tem (a do QuantumENGINE é processamento no
+Windows). Ligada, o daemon roda um `pipewire -c` próprio com o módulo echo-cancel/WebRTC (redução de
+ruído + filtro de graves, sem ganho automático) sobre o mic do fone, cria a fonte "JBL Quantum 650
+(redução de ruído)" e a põe como microfone padrão; desligada, volta o padrão para o mic do fone. A
+escolha fica em ~/.config/jbl-quantum650/settings.json.
+
 Comandos do widget: uma linha por comando no FIFO $XDG_RUNTIME_DIR/jbl-quantum650/ctl:
   sidetone off|on     desliga ou liga o retorno da voz (no último nível usado)
   sidetone 1|2|3      liga o retorno da voz nesse nível
   mic-gain 0..100     ganho do mic em %
+  noise on|off        redução de ruído
 """
 import fcntl
 import json
@@ -48,6 +55,8 @@ LINKS = {0x2126: "cabo", 0x2125: "dongle"}
 RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "jbl-quantum650")
 STATE_FILE = os.path.join(RUNTIME, "state.json")
 CTL_FIFO = os.path.join(RUNTIME, "ctl")
+CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "jbl-quantum650")
+SETTINGS_FILE = os.path.join(CONFIG_DIR, "settings.json")
 LOG_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "jbl-quantum650")
 UNKNOWN_LOG = os.path.join(LOG_DIR, "unknown.log")
 BATTERY_FILE = os.path.join(LOG_DIR, "battery.json")
@@ -98,6 +107,138 @@ def set_mic_gain(pct, why):
             print(f"ganho do mic: {pct}% ({why})", flush=True)
     except (OSError, subprocess.SubprocessError) as e:
         print(f"ganho do mic: erro: {e}", flush=True)
+
+
+def load_settings():
+    try:
+        with open(SETTINGS_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(settings):
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    tmp = SETTINGS_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(settings, f, indent=2)
+    os.replace(tmp, SETTINGS_FILE)
+
+
+def pactl_out(*args):
+    try:
+        return subprocess.run(["pactl", *args], capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+class NoiseFilter:
+    """Processo `pipewire -c` com o echo-cancel (WebRTC) sobre a fonte do fone."""
+    NODE = "jbl_quantum650.noise"
+    CONF = os.path.join(RUNTIME, "noise.conf")
+
+    def __init__(self):
+        self.proc = None
+        self.source = None
+
+    @property
+    def active(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def _conf(self, source):
+        pt = os.environ.get("LANG", "").startswith("pt")
+        desc = "JBL Quantum 650 (redução de ruído)" if pt else "JBL Quantum 650 (noise reduction)"
+        return f"""context.properties = {{ log.level = 0 }}
+context.spa-libs = {{
+    audio.convert.* = audioconvert/libspa-audioconvert
+    support.*       = support/libspa-support
+}}
+context.modules = [
+    {{ name = libpipewire-module-rt args = {{ }} flags = [ ifexists nofail ] }}
+    {{ name = libpipewire-module-protocol-native }}
+    {{ name = libpipewire-module-client-node }}
+    {{ name = libpipewire-module-adapter }}
+    {{ name = libpipewire-module-echo-cancel
+        args = {{
+            library.name = aec/libspa-aec-webrtc
+            # referência = monitor da saída padrão: não cria um alto-falante virtual a mais
+            monitor.mode = true
+            audio.rate = 48000
+            audio.channels = 1
+            audio.position = [ MONO ]
+            aec.args = {{
+                webrtc.noise_suppression = true
+                webrtc.high_pass_filter = true
+                webrtc.gain_control = false
+            }}
+            capture.props = {{
+                node.name = "{self.NODE}.capture"
+                target.object = "{source}"
+                node.passive = true
+                node.dont-reconnect = true
+            }}
+            source.props = {{
+                node.name = "{self.NODE}"
+                node.description = "{desc}"
+            }}
+        }}
+    }}
+]
+"""
+
+    def start(self, source):
+        if self.active and self.source == source:
+            return
+        self.stop(restore=False)
+        os.makedirs(RUNTIME, exist_ok=True)
+        with open(self.CONF, "w") as f:
+            f.write(self._conf(source))
+        try:
+            self.proc = subprocess.Popen(["pipewire", "-c", self.CONF], stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            print(f"redução de ruído: não deu para iniciar o pipewire: {e}", flush=True)
+            self.proc = None
+            return
+        self.source = source
+        for _ in range(30):  # espera a fonte nova aparecer (~0,5 s)
+            if self.NODE in pactl_out("list", "sources", "short"):
+                break
+            if not self.active:
+                print("redução de ruído: o pipewire saiu ao iniciar", flush=True)
+                return
+            time.sleep(0.1)
+        pactl_out("set-default-source", self.NODE)
+        print("redução de ruído: ligada (microfone padrão = fonte filtrada)", flush=True)
+
+    def stop(self, restore=True):
+        was_default = pactl_out("get-default-source") == self.NODE
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(2)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+            self.proc = None
+            print("redução de ruído: desligada", flush=True)
+        if restore and was_default and self.source:
+            pactl_out("set-default-source", self.source)
+        self.source = None
+
+
+def sync_noise(st, noise, settings):
+    """Liga/desliga o filtro conforme a configuração e a fonte do fone disponível."""
+    want = bool(settings.get("noise_suppression")) and st.dongle
+    sources = pipewire_sources() if want else []
+    if want and sources:
+        noise.start(sources[0])  # não faz nada se já está rodando sobre essa fonte
+    elif noise.proc is not None:
+        # Desligado pelo usuário: devolve o microfone padrão ao do fone. Se foi o dongle que sumiu,
+        # não há para onde devolver (o PipeWire escolhe outro sozinho).
+        noise.stop(restore=not settings.get("noise_suppression"))
+    st.noise_suppression = bool(settings.get("noise_suppression"))
+    st.noise_active = noise.active
 
 
 def notify(title, body, icon, urgency="normal"):
@@ -286,6 +427,8 @@ class State:
         self.sidetone_on = None    # retorno da voz ligado
         self.sidetone_level = None # 1..3; o fone guarda o nível também desligado
         self.mic_gain = None       # % (fonte do fone no PipeWire)
+        self.noise_suppression = False  # configuração do usuário
+        self.noise_active = False       # filtro rodando
         self.error = None
         self.error_code = None     # para o widget traduzir: "permission"
 
@@ -299,6 +442,8 @@ class State:
             "sidetone_on": self.sidetone_on,
             "sidetone_level": self.sidetone_level,
             "mic_gain": self.mic_gain,
+            "noise_suppression": self.noise_suppression,
+            "noise_active": self.noise_active,
             "battery": self.battery,
             "charging": self.charging,
             "battery_updated": self.battery_updated,
@@ -386,7 +531,7 @@ def handle(st, data):
     return True
 
 
-def handle_command(st, fd, cmd):
+def handle_command(st, fd, cmd, noise=None, settings=None):
     """Executa um comando do widget. fd = hidraw aberto, ou None sem dispositivo."""
     name, arg = (cmd + [""])[:2]
     if name == "sidetone" and arg in ("off", "on", "1", "2", "3"):
@@ -399,6 +544,10 @@ def handle_command(st, fd, cmd):
             level = (st.sidetone_level or 1) if arg == "on" else int(arg)
             value = 0x80 | level
         send_set(fd, K_SIDETONE, bytes([value]))
+    elif name == "noise" and arg in ("on", "off") and settings is not None:
+        settings["noise_suppression"] = arg == "on"
+        save_settings(settings)
+        sync_noise(st, noise, settings)
     elif name == "mic-gain" and arg.isdigit() and 0 <= int(arg) <= 100:
         set_mic_gain(int(arg), "widget")
         st.mic_gain = mic_gain()
@@ -408,7 +557,16 @@ def handle_command(st, fd, cmd):
 
 def run():
     st = State()
+    settings = load_settings()
+    noise = NoiseFilter()
     ctl = open_ctl()
+    try:
+        _run(st, settings, noise, ctl)
+    finally:
+        noise.stop()
+
+
+def _run(st, settings, noise, ctl):
     write_state(st)
     while True:
         path, pid = find_hidraw()
@@ -418,7 +576,8 @@ def run():
             write_state(st)
             r, _, _ = select.select([ctl], [], [], 2)
             for cmd in read_ctl(ctl) if r else []:
-                handle_command(st, None, cmd)
+                handle_command(st, None, cmd, noise, settings)
+            sync_noise(st, noise, settings)
             continue
         try:
             fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
@@ -436,6 +595,7 @@ def run():
         if MIC_MAX:
             set_mic_gain(100, "dongle encontrado")
         st.mic_gain = mic_gain()
+        sync_noise(st, noise, settings)
         write_state(st)
         last_write = 0.0
         next_status = 0.0    # consulta já na abertura
@@ -463,7 +623,7 @@ def run():
                 changed = False
                 if ctl in r:
                     for cmd in read_ctl(ctl):
-                        handle_command(st, fd, cmd)
+                        handle_command(st, fd, cmd, noise, settings)
                     changed = True
                 if fd in r:
                     try:
@@ -475,6 +635,7 @@ def run():
                 if changed or time.time() - last_write >= HEARTBEAT:
                     if not changed:
                         st.mic_gain = mic_gain()  # pode mudar por fora (ex.: configurações de som)
+                        sync_noise(st, noise, settings)  # religa se o filtro caiu ou a fonte mudou
                     write_state(st)
                     last_write = time.time()
         except OSError as e:  # dongle removido (ENODEV) etc.

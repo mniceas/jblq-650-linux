@@ -39,6 +39,10 @@ PlasmoidItem {
     readonly property var sidetoneOn: connected && typeof st.sidetone_on === "boolean" ? st.sidetone_on : null
     readonly property int sidetoneLevel: typeof st.sidetone_level === "number" ? st.sidetone_level : 1
     readonly property var micGain: dongle && typeof st.mic_gain === "number" ? st.mic_gain : null
+    readonly property var noiseOn: daemonAlive && typeof st.noise_suppression === "boolean" ? st.noise_suppression : null
+    readonly property bool hasSettings: sidetoneOn !== null || micGain !== null || noiseOn !== null
+    // Engrenagem do cabeçalho: mostra as configurações do fone abaixo do estado.
+    property bool showSettings: false
 
     // Sem state.json, diz se o serviço existe (parado) ou não (daemon não instalado).
     readonly property string cmd: 'cat "$XDG_RUNTIME_DIR/jbl-quantum650/state.json" 2>/dev/null || '
@@ -269,6 +273,16 @@ PlasmoidItem {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                 }
+                PlasmaComponents3.ToolButton {
+                    visible: root.hasSettings
+                    icon.name: "configure"
+                    checkable: true
+                    checked: root.showSettings
+                    onToggled: root.showSettings = checked
+                    display: QQC2.AbstractButton.IconOnly
+                    text: i18n("Headset settings")
+                    PlasmaComponents3.ToolTip { text: parent.text }
+                }
             }
         }
 
@@ -318,18 +332,18 @@ PlasmoidItem {
             // Controles do fone: retorno da voz (sidetone) e ganho do mic (hardware, 0 dB = 100%).
             // Na mesma grade das linhas de cima, para as colunas ficarem alinhadas.
             Kirigami.Separator {
-                visible: root.sidetoneOn !== null || root.micGain !== null
+                visible: root.showSettings && root.hasSettings
                 Layout.columnSpan: 3
                 Layout.fillWidth: true
             }
 
             Kirigami.Icon {
-                visible: root.sidetoneOn !== null
+                visible: root.showSettings && root.sidetoneOn !== null
                 source: "audio-headphones"
                 implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth
             }
             PlasmaComponents3.Label {
-                visible: root.sidetoneOn !== null
+                visible: root.showSettings && root.sidetoneOn !== null
                 text: i18n("Sidetone")
                 QQC2.ToolTip.text: i18n("Hear your own voice in the headset")
                 QQC2.ToolTip.visible: sideHover.hovered
@@ -337,7 +351,7 @@ PlasmoidItem {
             }
             PlasmaComponents3.Switch {
                 id: sideSwitch
-                visible: root.sidetoneOn !== null
+                visible: root.showSettings && root.sidetoneOn !== null
                 Layout.alignment: Qt.AlignRight
                 onToggled: root.send(checked ? "sidetone on" : "sidetone off")
                 Binding on checked { value: root.sidetoneOn === true }
@@ -345,19 +359,19 @@ PlasmoidItem {
 
             // Nível: só dá para escolher com o retorno ligado.
             Kirigami.Icon {
-                visible: root.sidetoneOn !== null
+                visible: root.showSettings && root.sidetoneOn !== null
                 source: "view-statistics"  // barras crescentes = escala de níveis
                 opacity: root.sidetoneOn === true ? 1.0 : 0.4
                 implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth
             }
             PlasmaComponents3.Label {
-                visible: root.sidetoneOn !== null
+                visible: root.showSettings && root.sidetoneOn !== null
                 enabled: root.sidetoneOn === true
                 text: i18n("Sidetone level")
             }
             PlasmaComponents3.ComboBox {
                 id: sideCombo
-                visible: root.sidetoneOn !== null
+                visible: root.showSettings && root.sidetoneOn !== null
                 enabled: root.sidetoneOn === true
                 Layout.fillWidth: true
                 // Largura base fixa (o ComboBox do Plasma avisa "binding loop" no log de qualquer jeito;
@@ -370,16 +384,16 @@ PlasmoidItem {
             }
 
             Kirigami.Icon {
-                visible: root.micGain !== null
+                visible: root.showSettings && root.micGain !== null
                 source: "microphone-sensitivity-high"
                 implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth
             }
             PlasmaComponents3.Label {
-                visible: root.micGain !== null
+                visible: root.showSettings && root.micGain !== null
                 text: i18n("Mic gain")
             }
             RowLayout {
-                visible: root.micGain !== null
+                visible: root.showSettings && root.micGain !== null
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
                 PlasmaComponents3.Slider {
@@ -401,6 +415,27 @@ PlasmoidItem {
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 2
                     horizontalAlignment: Text.AlignRight
                 }
+            }
+
+            // Redução de ruído no PC (WebRTC no PipeWire): o fone não tem; a do QuantumENGINE também
+            // é processamento no Windows. Ligada, a fonte filtrada vira o microfone padrão.
+            Kirigami.Icon {
+                visible: root.showSettings && root.noiseOn !== null
+                source: "noisereduction"
+                implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth
+            }
+            PlasmaComponents3.Label {
+                visible: root.showSettings && root.noiseOn !== null
+                text: i18n("Noise reduction")
+                QQC2.ToolTip.text: i18n("Filters background noise from the microphone on the PC and makes the filtered microphone the default one")
+                QQC2.ToolTip.visible: noiseHover.hovered
+                HoverHandler { id: noiseHover }
+            }
+            PlasmaComponents3.Switch {
+                visible: root.showSettings && root.noiseOn !== null
+                Layout.alignment: Qt.AlignRight
+                onToggled: root.send(checked ? "noise on" : "noise off")
+                Binding on checked { value: root.noiseOn === true }
             }
         }
 

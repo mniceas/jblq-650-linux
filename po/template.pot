@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.github.mniceas.jblquantum650\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 14:29-0300\n"
+"POT-Creation-Date: 2026-12-17 14:50-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -86,6 +86,9 @@ msgstr ""
 msgid "Battery: %1"
 msgstr ""
 
+msgid "Headset settings"
+msgstr ""
+
 msgid "Headset"
 msgstr ""
 
@@ -125,6 +128,14 @@ msgstr ""
 
 msgctxt "mic gain percent"
 msgid "%1%"
+msgstr ""
+
+msgid "Noise reduction"
+msgstr ""
+
+msgid ""
+"Filters background noise from the microphone on the PC and makes the "
+"filtered microphone the default one"
 msgstr ""
 
 msgid ""

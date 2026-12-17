@@ -11,6 +11,10 @@ Widget para o painel do KDE Plasma 6 que mostra o estado do headset **JBL Quantu
   no fone, como no QuantumENGINE. Ao religar, volta no último nível usado.
 - **Ganho do mic:** o ganho de hardware do microfone (o mesmo do QuantumENGINE). Fica no máximo
   por padrão: o daemon põe em 100% sempre que o fone conecta.
+- **Redução de ruído** (opcional): filtra o ruído de fundo do microfone no PC.
+
+O retorno da voz, o ganho e a redução de ruído ficam no botão de configurações do cabeçalho do
+popup.
 - **Avisos** de bateria baixa (20% e 10%) e de carga completa no cabo.
 
 O ícone é um headset com um selo de microfone (vermelho quando mutado) e, quando está no cabo,
@@ -84,6 +88,14 @@ adicione `Environment=...` na seção `[Service]`:
 
 ## Bom saber
 
+- **A redução de ruído é feita no PC, não no fone.** O Quantum 650 não tem redução de ruído no
+  hardware: a "redução de ruído" e a "porta de ruído" do QuantumENGINE também são processamento no
+  Windows. Ligada, o daemon cria a fonte **"JBL Quantum 650 (redução de ruído)"** com o WebRTC do
+  PipeWire (o mesmo processamento de voz do Chrome) e a põe como microfone padrão; desligada, o
+  padrão volta para o microfone do fone. Nos apps de voz, use o microfone **padrão** (ou escolha a
+  fonte com "redução de ruído"). Se o app já tem a própria redução de ruído (como o Krisp do
+  Discord), use só uma das duas. A escolha fica em `~/.config/jbl-quantum650/settings.json`.
+
 - **A bateria é estimada pelo próprio fone a partir da tensão.** No cabo ela aparece acima do
   real e sobe rápido, por isso o widget mostra `~N% · carregando`. Ao tirar o cabo, a leitura
   leva uns 3 minutos para voltar ao valor real, e o widget mostra `~N% · estabilizando`. Fora
@@ -127,7 +139,7 @@ tráfego USB dele numa máquina virtual Windows. As únicas escritas no fone sã
 voz, com o mesmo comando do QuantumENGINE. O estado vai para
 `$XDG_RUNTIME_DIR/jbl-quantum650/state.json`, que o widget lê a cada segundo. Para mudar o
 retorno da voz e o ganho do mic, o widget manda comandos ao daemon pelo FIFO
-`$XDG_RUNTIME_DIR/jbl-quantum650/ctl` (`sidetone on|off|1|2|3`, `mic-gain 0..100`; ex.: `echo "sidetone on" > …/ctl`).
+`$XDG_RUNTIME_DIR/jbl-quantum650/ctl` (`sidetone on|off|1|2|3`, `mic-gain 0..100`, `noise on|off`; ex.: `echo "sidetone on" > …/ctl`).
 
 Detalhes do protocolo estão no começo do `daemon/jblq650d.py`. O `tools/probe.py` serve para
 explorar o fone: `listen` mostra os reports e `query` faz consultas.
