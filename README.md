@@ -52,8 +52,8 @@ Para **atualizar**, rode `./install.sh` de novo e depois recarregue o Plasma:
 
 ### Pela KDE Store
 
-O widget também está na KDE Store (em *Adicionar widgets > Obter novos widgets*), mas **a loja só
-instala o widget**: o daemon e a regra udev precisam do `install.sh` acima. Sem eles, o widget
+O widget também está na [KDE Store](https://store.kde.org/p/2384617/) (em *Adicionar widgets >
+Obter novos widgets*, procure por "JBL Quantum 650"), mas **a loja só instala o widget**: o daemon e a regra udev precisam do `install.sh` acima. Sem eles, o widget
 mostra "Daemon não instalado" e um botão que abre esta página. Se você instalou pela loja, rode o
 `install.sh` normalmente: ele atualiza o widget que já está lá.
 
