@@ -38,8 +38,9 @@ sudo uma vez, para o seu usuário poder ler o fone sem root). Depois instala o d
 de usuário e o widget, e pergunta se pode adicionar o widget aos painéis que têm bandeja. Use
 `--painel` ou `--sem-painel` para não perguntar.
 
-O widget entra no fim do painel. Para mudar de lugar, entre no modo de edição do painel com o
-fone ligado: com o fone desligado o widget fica invisível também no modo de edição.
+O widget entra logo antes da bandeja. Se você desinstalou e está reinstalando, ele volta ao lugar
+onde estava (a menos que tenha usado `--apagar-dados`). Para mudar de lugar, entre no modo de edição
+do painel com o fone ligado: com o fone desligado o widget fica invisível também no modo de edição.
 
 Para **atualizar**, rode `./install.sh` de novo e depois recarregue o Plasma:
 `systemctl --user restart plasma-plasmashell`.
@@ -49,8 +50,8 @@ Para **atualizar**, rode `./install.sh` de novo e depois recarregue o Plasma:
 ## Desinstalar
 
 ```sh
-./uninstall.sh                 # mantém o histórico da bateria
-./uninstall.sh --apagar-dados  # apaga também o histórico
+./uninstall.sh                 # mantém o histórico da bateria e a posição no painel
+./uninstall.sh --apagar-dados  # apaga também o histórico e a posição
 ```
 
 ## Configuração

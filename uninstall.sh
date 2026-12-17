@@ -21,9 +21,26 @@ tem()   { command -v "$1" >/dev/null 2>&1; }
 
 [ "$(id -u)" -ne 0 ] || { echo "rode como seu usuário, não como root" >&2; exit 1; }
 
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/jbl-quantum650
+
 echo "Painel"
 Q=""; for q in qdbus6 qdbus-qt6 qdbus; do tem $q && { Q=$q; break; }; done
 if [ -n "$Q" ] && pgrep -x plasmashell >/dev/null; then
+  # Guarda a ordem dos widgets de cada painel, com @ no lugar do nosso, para o install.sh devolver
+  # o widget ao mesmo lugar (uma linha por painel: "id plugin,plugin,@,plugin…").
+  pos=$($Q org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
+    panels().forEach(function (p) {
+      var tipo = {}; p.widgets().forEach(function (w) { tipo[w.id] = w.type; });
+      p.currentConfigGroup = ['General'];
+      var ordem = String(p.readConfig('AppletOrder') || '').split(';')
+        .map(function (id) { return tipo[id] === '$PLUGIN' ? '@' : tipo[id]; })
+        .filter(function (t) { return t; });
+      if (ordem.indexOf('@') >= 0) print(p.id + ' ' + ordem.join(',') + '\n');
+    });" 2>/dev/null || true)
+  if [ "$apagar" = nao ] && [ -n "$pos" ]; then
+    mkdir -p "$STATE"
+    printf '%s\n' "$pos" | grep '@' > "$STATE/painel.txt" || true
+  fi
   n=$($Q org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
     var n = 0;
     panels().forEach(function (p) {
@@ -50,10 +67,10 @@ systemctl --user daemon-reload
 ok "serviço parado e removido"
 
 if [ "$apagar" = sim ]; then
-  rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/jbl-quantum650"
+  rm -rf "$STATE"
   ok "histórico da bateria apagado"
 else
-  ok "histórico da bateria mantido em ${XDG_STATE_HOME:-$HOME/.local/state}/jbl-quantum650 (--apagar-dados para apagar)"
+  ok "histórico da bateria e posição no painel mantidos em $STATE (--apagar-dados para apagar)"
 fi
 
 echo "Regra udev"

@@ -106,11 +106,41 @@ else
       case ${r:-s} in [sS]*) painel=sim ;; *) painel=nao ;; esac
     fi
     if [ "$painel" = sim ]; then
-      $Q org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
+      # Posição salva pelo uninstall.sh ("id plugin,plugin,@,…" por painel) vira {id: [plugins]}.
+      POSFILE=${XDG_STATE_HOME:-$HOME/.local/state}/jbl-quantum650/painel.txt
+      salvo=$(awk 'NF == 2 { gsub(/,/, "\",\"", $2); printf "%s\"%s\":[\"%s\"]", (n++ ? "," : ""), $1, $2 }' \
+              "$POSFILE" 2>/dev/null || true)
+      # O painel insere o widget no lugar do ponto dado: na metade direita de um widget, logo depois
+      # dele; na metade esquerda, logo antes. Widgets escondidos (largura 0) não servem de referência.
+      onde=$($Q org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
+        var salvo = {$salvo}, temSalvo = Object.keys(salvo).length > 0, usados = 0, total = 0;
         panels().forEach(function (p) {
-          if (p.widgets('org.kde.plasma.systemtray').length > 0) p.addWidget('$PLUGIN');
-        });" >/dev/null
-      ok "adicionado (fica no fim do painel; para mover: botão direito no painel > Mostrar alternativas/Editar)"
+          var lista = salvo[p.id], bandeja = p.widgets('org.kde.plasma.systemtray')[0];
+          // Com posição salva, só os painéis onde o widget estava; sem, os que têm bandeja.
+          if (temSalvo ? !lista : !bandeja) return;
+          var vert = p.formFactor === 'vertical';
+          function visivel(w) { var g = w.geometry; return (vert ? g.height : g.width) > 0; }
+          function ponto(w, f) {
+            var g = w.geometry;
+            return vert ? [g.x + 1, g.y + g.height * f] : [g.x + g.width * f, g.y + 1];
+          }
+          function achar(tipo) { return p.widgets(tipo).filter(visivel)[0]; }
+          var at = null, k = lista ? lista.indexOf('@') : -1, i, w;
+          for (i = k - 1; k >= 0 && i >= 0 && !at; i--) if ((w = achar(lista[i]))) at = ponto(w, 0.75);
+          for (i = k + 1; k >= 0 && i < lista.length && !at; i++) if ((w = achar(lista[i]))) at = ponto(w, 0.25);
+          if (at) usados++;
+          else if (bandeja && visivel(bandeja)) at = ponto(bandeja, 0.25);
+          if (at) p.addWidget('$PLUGIN', at[0], at[1], 30, 30); else p.addWidget('$PLUGIN');
+          total++;
+        });
+        print(usados + ' ' + total);" 2>/dev/null || echo "0 0")
+      rm -f "$POSFILE"
+      read -r usados total <<<"$onde"
+      if [ "${usados:-0}" -gt 0 ]; then
+        ok "adicionado a ${total:-0} painel(is), na posição de antes da desinstalação"
+      else
+        ok "adicionado a ${total:-0} painel(is), antes da bandeja (para mover: botão direito no painel > Entrar no modo de edição)"
+      fi
     else
       ok "não adicionado: use 'Adicionar widgets' e procure por JBL Quantum 650"
     fi

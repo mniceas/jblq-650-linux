@@ -227,7 +227,9 @@ PlasmoidItem {
                 }
                 Kirigami.Heading {
                     level: 4
-                    text: logo.wordmark ? "650" : "JBL Quantum 650"
+                    // O logo já diz "JBL" (ou "JBL QUANTUM"): não repetir no título. Sem logo, nome completo.
+                    text: logoProbe.status !== Image.Ready ? "JBL Quantum 650"
+                        : logo.wordmark ? "650" : "Quantum 650"
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                 }
