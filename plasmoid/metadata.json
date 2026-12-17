@@ -1,12 +1,15 @@
 {
     "KPlugin": {
-        "Id": "local.jblquantum650",
+        "Id": "io.github.mniceas.jblquantum650",
         "Name": "JBL Quantum 650",
-        "Description": "Estado do headset JBL Quantum 650: microfone, conexão e bateria",
+        "Description": "Microphone mute, connection and battery of the JBL Quantum 650 headset (unofficial; needs the jbl-quantum650d daemon)",
+        "Description[pt_BR]": "Mute do microfone, conexão e bateria do headset JBL Quantum 650 (não oficial; precisa do daemon jbl-quantum650d)",
         "Icon": "audio-headset",
         "Category": "System Information",
         "License": "MIT",
-        "Version": "0.1",
+        "Version": "0.2",
+        "Website": "https://github.com/mniceas/jblq-650-linux",
+        "BugReportUrl": "https://github.com/mniceas/jblq-650-linux/issues",
         "Authors": [{ "Name": "Matheus Nicéas" }]
     },
     "KPackageStructure": "Plasma/Applet",

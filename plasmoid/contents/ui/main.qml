@@ -12,6 +12,9 @@ PlasmoidItem {
 
     property var st: ({})
     property bool daemonAlive: false
+    // O widget pode vir da KDE Store sem o daemon: nesse caso mostra como instalar.
+    property bool daemonMissing: false
+    readonly property string setupUrl: "https://github.com/mniceas/jblq-650-linux#instalar"
 
     readonly property bool dongle: daemonAlive && st.dongle === true
     readonly property bool connected: dongle && st.connected === true
@@ -19,6 +22,7 @@ PlasmoidItem {
     // Sem fone conectado o widget some do painel (largura zero) e o popup fecha. Com problema
     // (daemon parado, sem permissão…) ele continua visível, senão o erro passaria despercebido.
     readonly property bool problem: !daemonAlive || !!st.error
+    readonly property bool needsSetup: daemonMissing || (daemonAlive && st.error_code === "permission")
     readonly property bool shown: connected || problem
     onShownChanged: if (!shown) expanded = false
     readonly property string link: dongle && st.link ? st.link : ""
@@ -31,7 +35,10 @@ PlasmoidItem {
                                      && (Date.now() / 1000 - st.charge_ended) < settleSeconds
     readonly property bool batteryApprox: charging || settling
 
-    readonly property string cmd: 'cat "$XDG_RUNTIME_DIR/jbl-quantum650/state.json" 2>/dev/null'
+    // Sem state.json, diz se o serviço existe (parado) ou não (daemon não instalado).
+    readonly property string cmd: 'cat "$XDG_RUNTIME_DIR/jbl-quantum650/state.json" 2>/dev/null || '
+        + '{ systemctl --user cat jbl-quantum650d.service >/dev/null 2>&1 '
+        + '&& echo \'{"_daemon":"stopped"}\' || echo \'{"_daemon":"missing"}\'; }'
 
     P5Support.DataSource {
         id: exec
@@ -54,7 +61,8 @@ PlasmoidItem {
     function parse(text) {
         try {
             st = JSON.parse(text)
-            daemonAlive = (Date.now() / 1000 - st.updated) < 15
+            daemonMissing = st._daemon === "missing"
+            daemonAlive = typeof st.updated === "number" && (Date.now() / 1000 - st.updated) < 15
         } catch (e) {
             st = ({})
             daemonAlive = false
@@ -63,19 +71,21 @@ PlasmoidItem {
 
     function micText() {
         if (!connected) return "—"
-        if (st.mic_muted === true) return "Mutado"
-        if (st.mic_muted === false) return "Ativo"
-        return "Desconhecido"
+        if (st.mic_muted === true) return i18nc("microphone state", "Muted")
+        if (st.mic_muted === false) return i18nc("microphone state", "Active")
+        return i18nc("microphone state", "Unknown")
     }
 
     function connText() {
-        if (!daemonAlive) return "Daemon parado"
+        if (daemonMissing) return i18n("Daemon not installed")
+        if (!daemonAlive) return i18n("Daemon not running")
+        if (st.error_code === "permission") return i18n("No permission")
         if (st.error) return st.error
-        if (!st.dongle) return "Dongle não encontrado"
-        if (st.link === "cabo") return "Conectado (cabo USB)"
-        if (st.connected === true) return "Conectado"
-        if (st.connected === false) return "Fone desligado"
-        return "Aguardando o fone"
+        if (!st.dongle) return i18n("Dongle not found")
+        if (st.link === "cabo") return i18n("Connected (USB cable)")
+        if (st.connected === true) return i18n("Connected")
+        if (st.connected === false) return i18n("Headset off")
+        return i18n("Waiting for the headset")
     }
 
     // O fone só manda a bateria quando o nível muda: mostra a idade da leitura se for antiga.
@@ -83,16 +93,16 @@ PlasmoidItem {
         if (typeof st.battery_updated !== "number") return ""
         const min = Math.floor((Date.now() / 1000 - st.battery_updated) / 60)
         if (min < 15) return ""
-        if (min < 120) return " (há " + min + " min)"
-        return " (há " + Math.floor(min / 60) + " h)"
+        if (min < 120) return " " + i18nc("age of the battery reading", "(%1 min ago)", min)
+        return " " + i18nc("age of the battery reading", "(%1 h ago)", Math.floor(min / 60))
     }
 
     function batteryText() {
-        if (battery === null) return "Desconhecida"
-        if (charging) return "~" + battery + "% · carregando"
-        if (fullOnCable) return battery + "% · carregada"
-        if (settling) return "~" + battery + "% · estabilizando"
-        return battery + "%" + batteryAge()
+        if (battery === null) return i18nc("battery level", "Unknown")
+        if (charging) return i18nc("approximate battery level", "~%1% · charging", battery)
+        if (fullOnCable) return i18n("%1% · charged", battery)
+        if (settling) return i18nc("approximate battery level, right after unplugging", "~%1% · settling", battery)
+        return i18nc("battery level", "%1%", battery) + batteryAge()
     }
 
     function batteryIcon() {
@@ -108,8 +118,10 @@ PlasmoidItem {
     Plasmoid.icon: "audio-headset"
     Plasmoid.status: shown ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.HiddenStatus
     toolTipMainText: "JBL Quantum 650"
-    toolTipSubText: connText() + (connected ? " · Mic: " + micText() : "")
-                    + (battery !== null ? " · Bateria: " + batteryText() : "")
+    toolTipSubText: [connText()]
+        .concat(connected ? [i18n("Mic: %1", micText())] : [])
+        .concat(battery !== null ? [i18n("Battery: %1", batteryText())] : [])
+        .join(" · ")
 
     // Bandeja: headset + selo do microfone no canto inferior direito (vermelho quando mutado).
     compactRepresentation: MouseArea {
@@ -195,7 +207,7 @@ PlasmoidItem {
         Layout.preferredWidth: Kirigami.Units.gridUnit * 13
         Layout.minimumWidth: Layout.preferredWidth
         Layout.maximumWidth: Layout.preferredWidth
-        Layout.preferredHeight: heading.implicitHeight + grid.implicitHeight + pad * 2
+        Layout.preferredHeight: heading.implicitHeight + content.implicitHeight + pad * 2
         Layout.minimumHeight: Layout.preferredHeight
         Layout.maximumHeight: Layout.preferredHeight
 
@@ -204,8 +216,8 @@ PlasmoidItem {
             RowLayout {
                 anchors.fill: parent
                 spacing: Kirigami.Units.smallSpacing
-                // Logo na cor do tema: o da JBL (Simple Icons, CC0) ou um local (logos/logo.svg, ver
-                // install.sh). A largura segue a proporção do SVG, para um logo largo não encolher.
+                // Ícone de headset ou, se existir, um logo local (logos/logo.svg, copiado pelo
+                // install.sh; não vai no repo nem na KDE Store). A largura segue a proporção do SVG.
                 Image {
                     id: logoProbe
                     visible: false
@@ -213,12 +225,12 @@ PlasmoidItem {
                 }
                 Kirigami.Icon {
                     id: logo
-                    readonly property real aspect: logoProbe.implicitHeight > 0
+                    readonly property bool custom: logoProbe.status === Image.Ready
+                    readonly property real aspect: custom && logoProbe.implicitHeight > 0
                                                    ? Math.min(10, logoProbe.implicitWidth / logoProbe.implicitHeight) : 1
                     // Logo largo (wordmark, ex.: "JBL QUANTUM"): mais baixo, e o título vira só o modelo.
                     readonly property bool wordmark: aspect > 2
-                    source: logoProbe.source
-                    fallback: "audio-headset-symbolic"
+                    source: custom ? logoProbe.source : "audio-headset-symbolic"
                     roundToIconSize: false
                     isMask: true
                     color: Kirigami.Theme.textColor
@@ -227,34 +239,42 @@ PlasmoidItem {
                 }
                 Kirigami.Heading {
                     level: 4
-                    // O logo já diz "JBL" (ou "JBL QUANTUM"): não repetir no título. Sem logo, nome completo.
-                    text: logoProbe.status !== Image.Ready ? "JBL Quantum 650"
-                        : logo.wordmark ? "650" : "Quantum 650"
+                    // Um logo largo já diz "JBL QUANTUM": o título vira só o modelo.
+                    text: logo.wordmark ? "650" : "JBL Quantum 650"
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                 }
             }
         }
 
-        GridLayout {
-            id: grid
+        ColumnLayout {
+            id: content
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: full.pad
+            spacing: Kirigami.Units.largeSpacing
+
+        GridLayout {
+            id: grid
+            Layout.fillWidth: true
             columns: 3
             columnSpacing: Kirigami.Units.smallSpacing * 2
             rowSpacing: Kirigami.Units.smallSpacing * 2
 
             Kirigami.Icon { source: root.link === "cabo" ? "network-wired" : "network-wireless"; implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth }
-            PlasmaComponents3.Label { text: "Fone" }
-            PlasmaComponents3.Label { text: root.connText(); Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight }
+            PlasmaComponents3.Label { text: i18n("Headset") }
+            // Daemon ausente: a explicação vem logo abaixo, então aqui basta o curto (o longo não cabe).
+            PlasmaComponents3.Label {
+                text: root.daemonMissing ? i18nc("daemon state, short", "Not installed") : root.connText()
+                Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
+            }
 
             Kirigami.Icon {
                 source: root.muted ? "microphone-sensitivity-muted" : "audio-input-microphone"
                 implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth
             }
-            PlasmaComponents3.Label { text: "Microfone" }
+            PlasmaComponents3.Label { text: i18n("Microphone") }
             PlasmaComponents3.Label {
                 text: root.micText()
                 color: root.muted ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
@@ -263,12 +283,31 @@ PlasmoidItem {
             }
 
             Kirigami.Icon { source: root.batteryIcon(); implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth }
-            PlasmaComponents3.Label { text: "Bateria" }
+            PlasmaComponents3.Label { text: i18n("Battery") }
             PlasmaComponents3.Label {
                 text: root.batteryText()
                 color: root.battery !== null && root.battery <= 15 && !root.charging ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
                 Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
             }
+        }
+
+        // Daemon ausente (widget instalado pela KDE Store) ou sem a regra udev: explica e leva às instruções.
+        PlasmaComponents3.Label {
+            visible: root.needsSetup
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            opacity: 0.8
+            text: root.daemonMissing
+                ? i18n("This widget needs the jbl-quantum650d daemon, which reads the headset over USB. Install it with the script from the project page.")
+                : i18n("The headset can't be read without the udev rule. Run the project's install script to add it.")
+        }
+        PlasmaComponents3.Button {
+            visible: root.needsSetup
+            Layout.alignment: Qt.AlignHCenter
+            icon.name: "help-about"
+            text: i18n("Installation instructions")
+            onClicked: Qt.openUrlExternally(root.setupUrl)
+        }
         }
     }
 }

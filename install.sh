@@ -8,10 +8,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-PLUGIN=local.jblquantum650
+PLUGIN=io.github.mniceas.jblquantum650
+OLD_PLUGIN=local.jblquantum650   # id do widget até a versão 0.1
 RULE=70-jbl-quantum650.rules
 LIBDIR=~/.local/lib/jbl-quantum650
 PLASMOID_DIR=~/.local/share/plasma/plasmoids/$PLUGIN
+POSFILE=${XDG_STATE_HOME:-$HOME/.local/state}/jbl-quantum650/painel.txt
 
 painel=perguntar
 for a in "$@"; do
@@ -28,6 +30,25 @@ aviso() { printf '  \e[33m!\e[0m %s\n' "$*"; }
 erro()  { printf '  \e[31m✗\e[0m %s\n' "$*" >&2; exit 1; }
 tem()   { command -v "$1" >/dev/null 2>&1; }
 qdbus_cmd() { for q in qdbus6 qdbus-qt6 qdbus; do tem $q && { echo $q; return; }; done; }
+Q=$(qdbus_cmd || true)
+plasma() { $Q org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$1" 2>/dev/null; }
+plasma_ok() { [ -n "$Q" ] && pgrep -x plasmashell >/dev/null; }
+# Grava a ordem dos widgets de cada painel com @ no lugar do widget $1 (mesmo formato do uninstall.sh).
+salvar_posicao() {
+  local pos
+  pos=$(plasma "
+    panels().forEach(function (p) {
+      var tipo = {}; p.widgets().forEach(function (w) { tipo[w.id] = w.type; });
+      p.currentConfigGroup = ['General'];
+      var ordem = String(p.readConfig('AppletOrder') || '').split(';')
+        .map(function (id) { return tipo[id] === '$1' ? '@' : tipo[id]; })
+        .filter(function (t) { return t; });
+      if (ordem.indexOf('@') >= 0) print(p.id + ' ' + ordem.join(',') + '\\n');
+    });" || true)
+  [ -n "$pos" ] || return 0
+  mkdir -p "$(dirname "$POSFILE")"
+  printf '%s\n' "$pos" | grep '@' > "$POSFILE" || true
+}
 
 [ "$(id -u)" -ne 0 ] || erro "rode como seu usuário, não como root (o sudo é pedido só para a regra udev)"
 
@@ -73,9 +94,21 @@ ok "serviço jbl-quantum650d ativo e habilitado"
 
 echo "Plasmoid"
 recarregar=nao
+# Até a 0.1 o id era $OLD_PLUGIN: troca pelo novo, guardando o lugar nos painéis.
+if kpackagetool6 -t Plasma/Applet -l 2>/dev/null | grep -qx "$OLD_PLUGIN"; then
+  if plasma_ok; then
+    salvar_posicao "$OLD_PLUGIN"
+    n=$(plasma "var n = 0; panels().forEach(function (p) {
+      p.widgets('$OLD_PLUGIN').forEach(function (w) { w.remove(); n++; }); }); print(n);" || echo 0)
+    [ "${n:-0}" -gt 0 ] && painel=sim   # o widget estava no painel: o novo entra no mesmo lugar
+  fi
+  kpackagetool6 -t Plasma/Applet -r "$OLD_PLUGIN" >/dev/null 2>&1 || true
+  ok "versão antiga ($OLD_PLUGIN) removida"
+fi
 if [ -d "$PLASMOID_DIR" ]; then
   # `kpackagetool6 -u` remove e reinstala: a bandeja/o painel em execução pode "esquecer" o widget.
-  # Por isso a atualização só copia os arquivos por cima; vale depois de recarregar o Plasma.
+  # Por isso a atualização troca só os arquivos; vale depois de recarregar o Plasma.
+  rm -rf "$PLASMOID_DIR/contents"
   cp -r plasmoid/. "$PLASMOID_DIR/"
   ok "atualizado"
   recarregar=sim
@@ -83,17 +116,17 @@ else
   kpackagetool6 -t Plasma/Applet -i plasmoid >/dev/null
   ok "instalado ($PLUGIN)"
 fi
-# Logo local (fora do git, ex.: o do JBL Quantum, sem licença livre): substitui o da JBL no popup.
+# Logo local (fora do git e da KDE Store, ex.: o do JBL Quantum): aparece no cabeçalho do popup.
 if [ -f logos/logo.svg ]; then
+  mkdir -p "$PLASMOID_DIR/contents/images"
   cp logos/logo.svg "$PLASMOID_DIR/contents/images/logo.svg"
   ok "logo local: logos/logo.svg"
 fi
 
 echo "Painel"
-Q=$(qdbus_cmd || true)
 if [ "$painel" = nao ]; then
   ok "não alterado (--sem-painel)"
-elif [ -z "$Q" ] || ! pgrep -x plasmashell >/dev/null; then
+elif ! plasma_ok; then
   aviso "Plasma não está rodando (ou falta o qdbus): adicione o widget pelo menu 'Adicionar widgets'"
 else
   ja=$($Q org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
@@ -107,7 +140,6 @@ else
     fi
     if [ "$painel" = sim ]; then
       # Posição salva pelo uninstall.sh ("id plugin,plugin,@,…" por painel) vira {id: [plugins]}.
-      POSFILE=${XDG_STATE_HOME:-$HOME/.local/state}/jbl-quantum650/painel.txt
       salvo=$(awk 'NF == 2 { gsub(/,/, "\",\"", $2); printf "%s\"%s\":[\"%s\"]", (n++ ? "," : ""), $1, $2 }' \
               "$POSFILE" 2>/dev/null || true)
       # O painel insere o widget no lugar do ponto dado: na metade direita de um widget, logo depois

@@ -15,6 +15,9 @@ bateria. **Com o fone desligado ou sem o dongle, o widget some do painel** e vol
 fone conecta (se houver algum problema, como o daemon parado, ele continua visível para mostrar o
 erro).
 
+> Projeto **não oficial**, sem ligação com a JBL ou a Harman. JBL e Quantum são marcas dos seus
+> donos e aparecem aqui só para identificar o aparelho.
+
 ## Requisitos
 
 - **KDE Plasma 6** (não funciona no Plasma 5)
@@ -46,6 +49,16 @@ Para **atualizar**, rode `./install.sh` de novo e depois recarregue o Plasma:
 `systemctl --user restart plasma-plasmashell`.
 
 <img width="240" height="123" alt="image" src="https://github.com/user-attachments/assets/d1834846-f80e-4def-8996-7d734e40cfac" />
+
+### Pela KDE Store
+
+O widget também está na KDE Store (em *Adicionar widgets > Obter novos widgets*), mas **a loja só
+instala o widget**: o daemon e a regra udev precisam do `install.sh` acima. Sem eles, o widget
+mostra "Daemon não instalado" e um botão que abre esta página. Se você instalou pela loja, rode o
+`install.sh` normalmente: ele atualiza o widget que já está lá.
+
+Até a versão 0.1 o widget se chamava `local.jblquantum650`. O `install.sh` troca a versão antiga
+pela nova sozinho, no mesmo lugar do painel.
 
 ## Desinstalar
 
@@ -79,7 +92,8 @@ adicione `Environment=...` na seção `[Service]`:
 
 ## Problemas
 
-- **Widget mostra "sem permissão":** a regra udev não foi instalada. Rode `./install.sh` de novo
+- **Widget mostra "Daemon não instalado":** o widget veio da KDE Store; rode o `install.sh`.
+- **Widget mostra "Sem permissão":** a regra udev não foi instalada. Rode `./install.sh` de novo
   ou siga o comando que ele mostra. Depois, tire e recoloque o dongle.
 - **Widget mostra "Daemon parado":** veja `journalctl --user -u jbl-quantum650d`.
 - **Estado bruto:** `cat $XDG_RUNTIME_DIR/jbl-quantum650/state.json`.
@@ -96,11 +110,15 @@ tráfego USB dele numa máquina virtual Windows. Só lê informações, não mud
 Detalhes do protocolo estão no começo do `daemon/jblq650d.py`. O `tools/probe.py` serve para
 explorar o fone: `listen` mostra os reports e `query` faz consultas.
 
+Os textos do widget são em inglês, traduzidos pelo gettext (`po/`). Depois de mudar um texto no
+QML ou uma tradução, rode `tools/traducoes.sh`. O `tools/empacotar.sh` gera o arquivo `.plasmoid`
+para a KDE Store em `dist/`.
+
 ## Licença
 
 MIT (ver `LICENSE`).
 
-O logo da JBL no popup vem do [Simple Icons](https://simpleicons.org) (CC0). A marca pertence ao
-seu dono e aparece só para identificar o aparelho. O logo do JBL Quantum não tem licença livre e
-por isso não vem com o widget. Para usá-lo (ou qualquer outro logo), salve um SVG de uma cor com
-fundo transparente em `logos/logo.svg` (a pasta fica fora do git) e rode `./install.sh` de novo.
+O widget não traz logos de marca: o cabeçalho do popup usa o ícone de headset do tema. Para pôr
+um logo seu, salve um SVG de uma cor com fundo transparente em `logos/logo.svg` (a pasta fica
+fora do git) e rode `./install.sh` de novo. Um logo largo (como "JBL QUANTUM") faz o título virar
+só "650".

@@ -7,3 +7,6 @@ captures/
 
 # logo sem licença livre (ex.: JBL Quantum): só para uso local, o install.sh copia para o widget
 logos/
+
+# pacote gerado para a KDE Store (tools/empacotar.sh)
+dist/

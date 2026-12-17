@@ -1,0 +1,113 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the io.github.mniceas.jblquantum650 package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: io.github.mniceas.jblquantum650\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-17 12:06-0300\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "microphone state"
+msgid "Muted"
+msgstr ""
+
+msgctxt "microphone state"
+msgid "Active"
+msgstr ""
+
+msgctxt "microphone state"
+msgid "Unknown"
+msgstr ""
+
+msgid "Daemon not installed"
+msgstr ""
+
+msgid "Daemon not running"
+msgstr ""
+
+msgid "No permission"
+msgstr ""
+
+msgid "Dongle not found"
+msgstr ""
+
+msgid "Connected (USB cable)"
+msgstr ""
+
+msgid "Connected"
+msgstr ""
+
+msgid "Headset off"
+msgstr ""
+
+msgid "Waiting for the headset"
+msgstr ""
+
+msgctxt "age of the battery reading"
+msgid "(%1 min ago)"
+msgstr ""
+
+msgctxt "age of the battery reading"
+msgid "(%1 h ago)"
+msgstr ""
+
+msgctxt "battery level"
+msgid "Unknown"
+msgstr ""
+
+msgctxt "approximate battery level"
+msgid "~%1% · charging"
+msgstr ""
+
+msgid "%1% · charged"
+msgstr ""
+
+msgctxt "approximate battery level, right after unplugging"
+msgid "~%1% · settling"
+msgstr ""
+
+msgctxt "battery level"
+msgid "%1%"
+msgstr ""
+
+msgid "Mic: %1"
+msgstr ""
+
+msgid "Battery: %1"
+msgstr ""
+
+msgid "Headset"
+msgstr ""
+
+msgctxt "daemon state, short"
+msgid "Not installed"
+msgstr ""
+
+msgid "Microphone"
+msgstr ""
+
+msgid "Battery"
+msgstr ""
+
+msgid ""
+"This widget needs the jbl-quantum650d daemon, which reads the headset over "
+"USB. Install it with the script from the project page."
+msgstr ""
+
+msgid ""
+"The headset can't be read without the udev rule. Run the project's install "
+"script to add it."
+msgstr ""
+
+msgid "Installation instructions"
+msgstr ""

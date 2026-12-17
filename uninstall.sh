@@ -4,7 +4,8 @@
 #   --apagar-dados  também apaga o histórico da bateria (~/.local/state/jbl-quantum650)
 set -euo pipefail
 
-PLUGIN=local.jblquantum650
+PLUGIN=io.github.mniceas.jblquantum650
+OLD_PLUGIN=local.jblquantum650   # id do widget até a versão 0.1
 RULE=70-jbl-quantum650.rules
 apagar=nao
 for a in "$@"; do
@@ -33,7 +34,7 @@ if [ -n "$Q" ] && pgrep -x plasmashell >/dev/null; then
       var tipo = {}; p.widgets().forEach(function (w) { tipo[w.id] = w.type; });
       p.currentConfigGroup = ['General'];
       var ordem = String(p.readConfig('AppletOrder') || '').split(';')
-        .map(function (id) { return tipo[id] === '$PLUGIN' ? '@' : tipo[id]; })
+        .map(function (id) { return tipo[id] === '$PLUGIN' || tipo[id] === '$OLD_PLUGIN' ? '@' : tipo[id]; })
         .filter(function (t) { return t; });
       if (ordem.indexOf('@') >= 0) print(p.id + ' ' + ordem.join(',') + '\n');
     });" 2>/dev/null || true)
@@ -44,7 +45,7 @@ if [ -n "$Q" ] && pgrep -x plasmashell >/dev/null; then
   n=$($Q org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
     var n = 0;
     panels().forEach(function (p) {
-      p.widgets('$PLUGIN').forEach(function (w) { w.remove(); n++; });
+      p.widgets('$PLUGIN').concat(p.widgets('$OLD_PLUGIN')).forEach(function (w) { w.remove(); n++; });
     });
     print(n);" 2>/dev/null || echo 0)
   ok "widget removido de ${n:-0} painel(is)"
@@ -53,11 +54,13 @@ else
 fi
 
 echo "Plasmoid"
-if kpackagetool6 -t Plasma/Applet -l 2>/dev/null | grep -qx "$PLUGIN"; then
-  kpackagetool6 -t Plasma/Applet -r "$PLUGIN" >/dev/null && ok "removido"
-else
-  ok "não estava instalado"
-fi
+removidos=0
+for id in "$PLUGIN" "$OLD_PLUGIN"; do
+  if kpackagetool6 -t Plasma/Applet -l 2>/dev/null | grep -qx "$id"; then
+    kpackagetool6 -t Plasma/Applet -r "$id" >/dev/null && { ok "removido ($id)"; removidos=$((removidos + 1)); }
+  fi
+done
+[ "$removidos" -gt 0 ] || ok "não estava instalado"
 
 echo "Daemon"
 systemctl --user disable --now jbl-quantum650d.service >/dev/null 2>&1 || true

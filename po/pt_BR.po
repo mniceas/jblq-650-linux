@@ -1,0 +1,113 @@
+# Tradução para o português do Brasil do widget JBL Quantum 650.
+msgid ""
+msgstr ""
+"Project-Id-Version: io.github.mniceas.jblquantum650\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-17 12:06-0300\n"
+"PO-Revision-Date: 2026-12-17 12:00-0300\n"
+"Last-Translator: Matheus Nicéas\n"
+"Language-Team: Portuguese (Brazil)\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgctxt "microphone state"
+msgid "Muted"
+msgstr "Mutado"
+
+msgctxt "microphone state"
+msgid "Active"
+msgstr "Ativo"
+
+msgctxt "microphone state"
+msgid "Unknown"
+msgstr "Desconhecido"
+
+msgid "Daemon not installed"
+msgstr "Daemon não instalado"
+
+msgid "Daemon not running"
+msgstr "Daemon parado"
+
+msgid "No permission"
+msgstr "Sem permissão"
+
+msgid "Dongle not found"
+msgstr "Dongle não encontrado"
+
+msgid "Connected (USB cable)"
+msgstr "Conectado (cabo USB)"
+
+msgid "Connected"
+msgstr "Conectado"
+
+msgid "Headset off"
+msgstr "Fone desligado"
+
+msgid "Waiting for the headset"
+msgstr "Aguardando o fone"
+
+msgctxt "age of the battery reading"
+msgid "(%1 min ago)"
+msgstr "(há %1 min)"
+
+msgctxt "age of the battery reading"
+msgid "(%1 h ago)"
+msgstr "(há %1 h)"
+
+msgctxt "battery level"
+msgid "Unknown"
+msgstr "Desconhecida"
+
+msgctxt "approximate battery level"
+msgid "~%1% · charging"
+msgstr "~%1% · carregando"
+
+msgid "%1% · charged"
+msgstr "%1% · carregada"
+
+msgctxt "approximate battery level, right after unplugging"
+msgid "~%1% · settling"
+msgstr "~%1% · estabilizando"
+
+msgctxt "battery level"
+msgid "%1%"
+msgstr "%1%"
+
+msgid "Mic: %1"
+msgstr "Mic: %1"
+
+msgid "Battery: %1"
+msgstr "Bateria: %1"
+
+msgid "Headset"
+msgstr "Fone"
+
+msgctxt "daemon state, short"
+msgid "Not installed"
+msgstr "Não instalado"
+
+msgid "Microphone"
+msgstr "Microfone"
+
+msgid "Battery"
+msgstr "Bateria"
+
+msgid ""
+"This widget needs the jbl-quantum650d daemon, which reads the headset over "
+"USB. Install it with the script from the project page."
+msgstr ""
+"Este widget precisa do daemon jbl-quantum650d, que lê o fone pelo USB. "
+"Instale-o com o script da página do projeto."
+
+msgid ""
+"The headset can't be read without the udev rule. Run the project's install "
+"script to add it."
+msgstr ""
+"Sem a regra udev não dá para ler o fone. Rode o script de instalação do "
+"projeto para adicioná-la."
+
+msgid "Installation instructions"
+msgstr "Instruções de instalação"

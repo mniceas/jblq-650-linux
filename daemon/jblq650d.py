@@ -212,6 +212,7 @@ class State:
         self.connected = None      # None = desconhecido
         self.mic_muted = None
         self.error = None
+        self.error_code = None     # para o widget traduzir: "permission"
 
     def to_dict(self):
         return {
@@ -225,6 +226,7 @@ class State:
             "battery_updated": self.battery_updated,
             "charge_ended": self.charge_ended,
             "error": self.error,
+            "error_code": self.error_code,
         }
 
 
@@ -316,6 +318,7 @@ def run():
         except PermissionError:
             st.reset(dongle=True, link=LINKS[pid])
             st.error = f"sem permissão em {path} (instale a regra udev)"
+            st.error_code = "permission"
             write_state(st)
             time.sleep(5)
             continue
