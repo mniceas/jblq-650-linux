@@ -27,7 +27,8 @@ PipeWire. O daemon põe em 100% (0 dB, o máximo) ao achar o dongle e ao ligar o
 JBL_MIC_MAX=0. O valor atual vai para o state.json (mic_gain).
 
 Comandos do widget: uma linha por comando no FIFO $XDG_RUNTIME_DIR/jbl-quantum650/ctl:
-  sidetone 0|1|2|3    desliga ou liga o retorno da voz num nível
+  sidetone off|on     desliga ou liga o retorno da voz (no último nível usado)
+  sidetone 1|2|3      liga o retorno da voz nesse nível
   mic-gain 0..100     ganho do mic em %
 """
 import fcntl
@@ -282,7 +283,8 @@ class State:
         self.just_connected = False  # o fone acabou de ligar: pedir bateria e mic
         self.connected = None      # None = desconhecido
         self.mic_muted = None
-        self.sidetone = None       # 0 = desligado, 1..3 = nível
+        self.sidetone_on = None    # retorno da voz ligado
+        self.sidetone_level = None # 1..3; o fone guarda o nível também desligado
         self.mic_gain = None       # % (fonte do fone no PipeWire)
         self.error = None
         self.error_code = None     # para o widget traduzir: "permission"
@@ -294,7 +296,8 @@ class State:
             "link": self.link,
             "connected": self.connected,
             "mic_muted": self.mic_muted,
-            "sidetone": self.sidetone,
+            "sidetone_on": self.sidetone_on,
+            "sidetone_level": self.sidetone_level,
             "mic_gain": self.mic_gain,
             "battery": self.battery,
             "charging": self.charging,
@@ -366,10 +369,10 @@ def handle(st, data):
         st.mic_muted = muted
         st.connected = True
     elif key == K_SIDETONE:
-        level = val & 0x7F if val & 0x80 else 0
-        if level != st.sidetone:
-            print(f"sidetone: {'desligado' if not level else f'nível {level}'}", flush=True)
-        st.sidetone = level
+        on, level = bool(val & 0x80), (val & 0x7F) or None
+        if (on, level) != (st.sidetone_on, st.sidetone_level):
+            print(f"sidetone: {'ligado' if on else 'desligado'}, nível {level}", flush=True)
+        st.sidetone_on, st.sidetone_level = on, level
         st.connected = True
     elif key == K_VOLUME:
         st.connected = True  # volume não é exibido; só confirma que o fone está ligado
@@ -385,19 +388,19 @@ def handle(st, data):
 
 def handle_command(st, fd, cmd):
     """Executa um comando do widget. fd = hidraw aberto, ou None sem dispositivo."""
-    try:
-        name, arg = cmd[0], int(cmd[1])
-    except (IndexError, ValueError):
-        print(f"comando inválido: {' '.join(cmd)}", flush=True)
-        return
-    if name == "sidetone" and 0 <= arg <= 3:
+    name, arg = (cmd + [""])[:2]
+    if name == "sidetone" and arg in ("off", "on", "1", "2", "3"):
         if fd is None or not st.connected:
             print("sidetone: fone não conectado", flush=True)
             return
-        # Desligar = 00, como o QuantumENGINE (o fone guarda o último nível e responde 01..03).
-        send_set(fd, K_SIDETONE, bytes([0x80 | arg if arg else 0]))
-    elif name == "mic-gain" and 0 <= arg <= 100:
-        set_mic_gain(arg, "widget")
+        if arg == "off":
+            value = 0  # como o QuantumENGINE: o fone guarda o último nível e responde 01..03
+        else:
+            level = (st.sidetone_level or 1) if arg == "on" else int(arg)
+            value = 0x80 | level
+        send_set(fd, K_SIDETONE, bytes([value]))
+    elif name == "mic-gain" and arg.isdigit() and 0 <= int(arg) <= 100:
+        set_mic_gain(int(arg), "widget")
         st.mic_gain = mic_gain()
     else:
         print(f"comando inválido: {' '.join(cmd)}", flush=True)

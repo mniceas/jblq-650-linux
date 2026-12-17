@@ -36,7 +36,8 @@ PlasmoidItem {
                                      && (Date.now() / 1000 - st.charge_ended) < settleSeconds
     readonly property bool batteryApprox: charging || settling
     // Controles do fone (só com o daemon que os suporta: versões antigas não mandam esses campos).
-    readonly property var sidetone: connected && typeof st.sidetone === "number" ? st.sidetone : null
+    readonly property var sidetoneOn: connected && typeof st.sidetone_on === "boolean" ? st.sidetone_on : null
+    readonly property int sidetoneLevel: typeof st.sidetone_level === "number" ? st.sidetone_level : 1
     readonly property var micGain: dongle && typeof st.mic_gain === "number" ? st.mic_gain : null
 
     // Sem state.json, diz se o serviço existe (parado) ou não (daemon não instalado).
@@ -228,7 +229,7 @@ PlasmoidItem {
         id: full
         readonly property int pad: Kirigami.Units.largeSpacing
         // Largura fixa: sem máximo o Plasma reaplica o popupWidth salvo, que pode ser maior.
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 15
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 17
         Layout.minimumWidth: Layout.preferredWidth
         Layout.maximumWidth: Layout.preferredWidth
         Layout.preferredHeight: heading.implicitHeight + content.implicitHeight + pad * 2
@@ -303,7 +304,7 @@ PlasmoidItem {
                 text: root.micText()
                 color: root.muted ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
                 font.bold: root.connected
-                Layout.fillWidth: true; horizontalAlignment: Text.AlignRight
+                Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
             }
 
             Kirigami.Icon { source: root.batteryIcon(); implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth }
@@ -313,43 +314,59 @@ PlasmoidItem {
                 color: root.battery !== null && root.battery <= 15 && !root.charging ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
                 Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
             }
-        }
 
-        // Controles do fone: retorno da voz (sidetone) e ganho do mic (hardware, 0 dB = 100%).
-        Kirigami.Separator {
-            visible: root.sidetone !== null || root.micGain !== null
-            Layout.fillWidth: true
-        }
-        GridLayout {
-            visible: root.sidetone !== null || root.micGain !== null
-            Layout.fillWidth: true
-            columns: 3
-            columnSpacing: Kirigami.Units.smallSpacing * 2
-            rowSpacing: Kirigami.Units.smallSpacing * 2
+            // Controles do fone: retorno da voz (sidetone) e ganho do mic (hardware, 0 dB = 100%).
+            // Na mesma grade das linhas de cima, para as colunas ficarem alinhadas.
+            Kirigami.Separator {
+                visible: root.sidetoneOn !== null || root.micGain !== null
+                Layout.columnSpan: 3
+                Layout.fillWidth: true
+            }
 
             Kirigami.Icon {
-                visible: root.sidetone !== null
+                visible: root.sidetoneOn !== null
                 source: "audio-headphones"
                 implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth
             }
             PlasmaComponents3.Label {
-                visible: root.sidetone !== null
+                visible: root.sidetoneOn !== null
                 text: i18n("Sidetone")
                 QQC2.ToolTip.text: i18n("Hear your own voice in the headset")
                 QQC2.ToolTip.visible: sideHover.hovered
                 HoverHandler { id: sideHover }
             }
+            PlasmaComponents3.Switch {
+                id: sideSwitch
+                visible: root.sidetoneOn !== null
+                Layout.alignment: Qt.AlignRight
+                onToggled: root.send(checked ? "sidetone on" : "sidetone off")
+                Binding on checked { value: root.sidetoneOn === true }
+            }
+
+            // Nível: só dá para escolher com o retorno ligado.
+            Kirigami.Icon {
+                visible: root.sidetoneOn !== null
+                source: "view-statistics"  // barras crescentes = escala de níveis
+                opacity: root.sidetoneOn === true ? 1.0 : 0.4
+                implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth
+            }
+            PlasmaComponents3.Label {
+                visible: root.sidetoneOn !== null
+                enabled: root.sidetoneOn === true
+                text: i18n("Sidetone level")
+            }
             PlasmaComponents3.ComboBox {
                 id: sideCombo
-                visible: root.sidetone !== null
+                visible: root.sidetoneOn !== null
+                enabled: root.sidetoneOn === true
                 Layout.fillWidth: true
                 // Largura base fixa (o ComboBox do Plasma avisa "binding loop" no log de qualquer jeito;
                 // o próprio painel do Plasma também: é do componente, sem efeito visível).
                 implicitWidth: Kirigami.Units.gridUnit * 6
-                model: [i18nc("sidetone level", "Off"), i18nc("sidetone level", "Low"),
-                        i18nc("sidetone level", "Medium"), i18nc("sidetone level", "High")]
-                onActivated: (index) => root.send("sidetone " + index)
-                Binding on currentIndex { value: root.sidetone === null ? 0 : root.sidetone }
+                model: [i18nc("sidetone level", "Low"), i18nc("sidetone level", "Medium"),
+                        i18nc("sidetone level", "High")]
+                onActivated: (index) => root.send("sidetone " + (index + 1))
+                Binding on currentIndex { value: Math.max(0, Math.min(2, root.sidetoneLevel - 1)) }
             }
 
             Kirigami.Icon {

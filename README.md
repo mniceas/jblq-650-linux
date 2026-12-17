@@ -7,8 +7,8 @@ Widget para o painel do KDE Plasma 6 que mostra o estado do headset **JBL Quantu
   microfone do fone no PipeWire, para o sistema e os programas verem.
 - **Bateria**, com indicação de carregando e aviso quando a leitura é aproximada.
 - **Fone ligado ou desligado.**
-- **Retorno da voz (sidetone):** desligado, baixo, médio ou alto, direto no fone, como no
-  QuantumENGINE.
+- **Retorno da voz (sidetone):** liga ou desliga e escolhe o nível (baixo, médio ou alto), direto
+  no fone, como no QuantumENGINE. Ao religar, volta no último nível usado.
 - **Ganho do mic:** o ganho de hardware do microfone (o mesmo do QuantumENGINE). Fica no máximo
   por padrão: o daemon põe em 100% sempre que o fone conecta.
 - **Avisos** de bateria baixa (20% e 10%) e de carga completa no cabo.
@@ -127,7 +127,7 @@ tráfego USB dele numa máquina virtual Windows. As únicas escritas no fone sã
 voz, com o mesmo comando do QuantumENGINE. O estado vai para
 `$XDG_RUNTIME_DIR/jbl-quantum650/state.json`, que o widget lê a cada segundo. Para mudar o
 retorno da voz e o ganho do mic, o widget manda comandos ao daemon pelo FIFO
-`$XDG_RUNTIME_DIR/jbl-quantum650/ctl` (ex.: `echo "sidetone 2" > …/ctl`).
+`$XDG_RUNTIME_DIR/jbl-quantum650/ctl` (`sidetone on|off|1|2|3`, `mic-gain 0..100`; ex.: `echo "sidetone on" > …/ctl`).
 
 Detalhes do protocolo estão no começo do `daemon/jblq650d.py`. O `tools/probe.py` serve para
 explorar o fone: `listen` mostra os reports e `query` faz consultas.
